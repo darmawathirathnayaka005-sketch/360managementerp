@@ -1,0 +1,8 @@
+{
+  "name": "360management ERP & Accounting",
+  "description": "Complete multi-brand service business ERP and double-entry accounting system with Chart of Accounts, General Journal, Sales, Expenses, Service Tasks, Bank Reconciliation, and Financial Statements.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

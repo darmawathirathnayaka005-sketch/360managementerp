@@ -1,0 +1,2145 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>360management (PVT) Ltd - Enterprise ERP</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Font Poppins -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Poppins', 'sans-serif'] },
+                    colors: {
+                        indigo: {
+                            50: '#fef2f2', 100: '#fee2e2', 200: '#fecaca', 300: '#fca5a5', 400: '#f87171',
+                            500: '#ef4444', 600: '#ed1c24', 700: '#cc161e', 800: '#a81016', 900: '#800a0f'
+                        },
+                        violet: { 600: '#ed1c24' },
+                        slate: {
+                            50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 300: '#cbd5e1', 400: '#94a3b8',
+                            500: '#64748b', 600: '#475569', 700: '#334155', 800: '#333333', 900: '#252525', 950: '#1a1a1a'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Poppins', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .dark .custom-scrollbar::-webkit-scrollbar-track { background: #1e293b; }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #475569; }
+        
+        @media (max-width: 768px) {
+            .mobile-table-card thead { display: none; }
+            .mobile-table-card tr { display: block; border: 1px solid #e2e8f0; border-radius: 0.75rem; margin-bottom: 1rem; padding: 0.5rem; background: #fff; }
+            .dark .mobile-table-card tr { border-color: #334155; background: #1e293b; }
+            .mobile-table-card td { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem; border: none; text-align: right; }
+            .mobile-table-card td::before { content: attr(data-label); font-weight: 600; text-transform: uppercase; font-size: 0.65rem; color: #64748b; text-align: left; margin-right: 1rem; }
+            .dark .mobile-table-card td::before { color: #94a3b8; }
+            .mobile-table-card td:last-child { border-top: 1px solid #f1f5f9; margin-top: 0.5rem; padding-top: 0.75rem; }
+            .dark .mobile-table-card td:last-child { border-color: #334155; }
+        }
+    </style>
+</head>
+<body class="h-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-200">
+
+    <!-- INITIAL BOOT / LOADING SCREEN -->
+    <div id="bootScreen" class="fixed inset-0 bg-slate-900 z-[300] flex flex-col items-center justify-center p-4">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-bold shadow-lg shadow-indigo-500/30 mb-4 animate-pulse">
+            <i class="fa-solid fa-gear text-3xl fa-spin"></i>
+        </div>
+        <h1 class="text-xl font-bold text-white tracking-wide">360MANAGEMENT</h1>
+        <p class="text-indigo-400 text-xs font-medium tracking-widest uppercase mt-1">Verifying Secure Session...</p>
+    </div>
+
+    <!-- LOGIN SCREEN -->
+    <div id="loginScreen" class="fixed inset-0 bg-slate-900 z-[200] flex flex-col items-center justify-center p-4 hidden">
+        <div class="mb-8 text-center flex flex-col items-center">
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-bold shadow-lg shadow-indigo-500/30 mb-4">
+                <i class="fa-solid fa-gear text-3xl"></i>
+            </div>
+            <h1 class="text-2xl font-bold text-white tracking-wide">360MANAGEMENT</h1>
+            <p class="text-indigo-400 text-sm font-medium tracking-widest uppercase mt-1">Enterprise Suite</p>
+        </div>
+        
+        <div class="bg-white dark:bg-slate-800 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-8">
+            <h2 class="text-lg font-bold text-slate-900 dark:text-white mb-6 text-center">Sign In to Continue</h2>
+            
+            <form onsubmit="handleLogin(event)" class="space-y-5">
+                <div id="loginError" class="hidden bg-rose-500/10 text-rose-500 text-xs font-semibold p-3 rounded-xl border border-rose-500/20 text-center">
+                    Invalid Email or Password.
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Email Address</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-envelope absolute left-3.5 top-3 text-slate-400"></i>
+                        <input type="email" id="loginEmail" required placeholder="Enter your email address" class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 transition-colors">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Password</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-lock absolute left-3.5 top-3 text-slate-400"></i>
+                        <input type="password" id="loginPassword" required value="admin123" placeholder="Enter your password" class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 transition-colors">
+                    </div>
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-3 rounded-xl shadow-lg shadow-indigo-600/30 transition-all mt-2">
+                    Secure Login <i class="fa-solid fa-arrow-right ml-2"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="app" class="flex h-full w-full overflow-hidden hidden">
+        
+        <!-- SIDEBAR NAVIGATION -->
+        <aside id="sidebar" class="w-64 bg-slate-900 text-slate-300 flex flex-col flex-shrink-0 transition-all duration-300 z-30 md:relative absolute inset-y-0 left-0 transform -translate-x-full md:translate-x-0 shadow-2xl">
+            <div class="h-16 flex items-center justify-between px-6 bg-slate-950 border-b border-slate-800">
+                <div class="flex items-center space-x-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-bold shadow-lg shadow-indigo-500/30">
+                        <i class="fa-solid fa-gear text-lg"></i>
+                    </div>
+                    <div>
+                        <span class="font-bold text-white tracking-wide text-sm block">360MANAGEMENT</span>
+                        <span class="text-[10px] text-indigo-400 font-medium uppercase tracking-widest block">Enterprise Portal</span>
+                    </div>
+                </div>
+                <button onclick="toggleSidebarMobile()" class="md:hidden text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <!-- Navigation Links -->
+            <nav class="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar text-sm font-medium">
+                <div class="text-[11px] font-semibold text-slate-500 uppercase px-3 mb-2 tracking-wider">Core Modules</div>
+                
+                <a href="#dashboard" onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 bg-indigo-600 text-white shadow-lg shadow-indigo-600/30">
+                    <i class="fa-solid fa-chart-pie w-5 text-center"></i><span>Dashboard</span>
+                </a>
+                
+                <a href="#brands" onclick="switchTab('brands')" id="nav-brands" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-building-shield w-5 text-center"></i><span>Our Brands (4)</span>
+                </a>
+
+                <a href="#tasks" onclick="switchTab('tasks')" id="nav-tasks" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-list-check w-5 text-center"></i><span>Service Task Manager</span>
+                </a>
+
+                <div class="text-[11px] font-semibold text-slate-500 uppercase px-3 mt-6 mb-2 tracking-wider">Financial Suite</div>
+
+                <a href="#sales" onclick="switchTab('sales')" id="nav-sales" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-cash-register w-5 text-center"></i><span>Sales & Revenue</span>
+                </a>
+
+                <a href="#expenses" onclick="switchTab('expenses')" id="nav-expenses" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-receipt w-5 text-center"></i><span>Expenses & Pay</span>
+                </a>
+
+                <a href="#journals" onclick="switchTab('journals')" id="nav-journals" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-book-open w-5 text-center"></i><span>Journal Entries</span>
+                </a>
+
+                <a href="#banking" onclick="switchTab('banking')" id="nav-banking" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-building-columns w-5 text-center"></i><span>Assets & Liabilities</span>
+                </a>
+
+                <a href="#ledgers" onclick="switchTab('ledgers')" id="nav-ledgers" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-book-bookmark w-5 text-center"></i><span>Ledger Accounts</span>
+                </a>
+
+                <a href="#reconciliation" onclick="switchTab('reconciliation')" id="nav-reconciliation" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-scale-balanced w-5 text-center"></i><span>Bank Reconciliation</span>
+                </a>
+
+                <a href="#reports" onclick="switchTab('reports')" id="nav-reports" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-file-invoice-dollar w-5 text-center"></i><span>Income Statements</span>
+                </a>
+
+                <a href="#history" onclick="switchTab('history')" id="nav-history" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-clock-rotate-left w-5 text-center"></i><span>Transaction History</span>
+                </a>
+
+                <div id="adminSectionHeader" class="text-[11px] font-semibold text-slate-500 uppercase px-3 mt-6 mb-2 tracking-wider">Administration</div>
+
+                <a href="#users" onclick="switchTab('users')" id="nav-users" class="nav-link flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all duration-200 hover:bg-slate-800/60 text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-users-gear w-5 text-center"></i><span>User Control Panel</span>
+                </a>
+            </nav>
+
+            <div class="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
+                <div class="flex items-center space-x-3 overflow-hidden">
+                    <div id="currentUserAvatar" class="w-10 h-10 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-sm flex-shrink-0">--</div>
+                    <div class="overflow-hidden">
+                        <div id="currentUserName" class="text-sm font-semibold text-white truncate">User Name</div>
+                        <div id="currentUserRole" class="text-xs text-indigo-400 truncate">Authorized</div>
+                    </div>
+                </div>
+                <button onclick="handleLogout()" class="text-slate-400 hover:text-rose-500 p-2 rounded-lg hover:bg-slate-800 transition-colors" title="Log Out">
+                    <i class="fa-solid fa-right-from-bracket"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT AREA -->
+        <main class="flex-1 flex flex-col h-full overflow-hidden w-full">
+            <header class="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-4 sm:px-6 z-20 flex-shrink-0 w-full">
+                <div class="flex items-center space-x-4">
+                    <button onclick="toggleSidebarMobile()" class="md:hidden text-slate-500 hover:text-slate-700 dark:text-slate-400">
+                        <i class="fa-solid fa-bars text-lg"></i>
+                    </button>
+                    <div class="hidden sm:block">
+                        <h1 id="pageTitle" class="text-lg font-bold text-slate-900 dark:text-white">Dashboard Overview</h1>
+                        <p id="pageSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Welcome back! Here is your complete company snapshot.</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center space-x-3">
+                    <div id="dbStatusBadge" class="hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 text-xs font-semibold">
+                        <i class="fa-solid fa-circle text-[8px]"></i>
+                        <span>DB Checking...</span>
+                    </div>
+
+                    <div class="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                        <i class="fa-solid fa-filter text-xs text-[#ed1c24]"></i>
+                        <select id="globalBrandFilter" onchange="filterByBrand(this.value)" class="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer">
+                            <option value="ALL">All Allowed Brands</option>
+                        </select>
+                    </div>
+
+                    <button onclick="toggleTheme()" class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                        <i id="themeIcon" class="fa-solid fa-moon"></i>
+                    </button>
+
+                    <button onclick="openTaskModal()" class="hidden sm:flex items-center space-x-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/30 transition-all">
+                        <i class="fa-solid fa-plus"></i><span>New Task</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Dynamic Tab Content Views -->
+            <div class="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 bg-slate-100 dark:bg-slate-950 w-full relative">
+                
+                <div id="dbLoading" class="absolute inset-0 bg-slate-100/80 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center hidden">
+                    <i class="fa-solid fa-circle-notch fa-spin text-4xl text-indigo-600 mb-4"></i>
+                    <p class="text-sm font-semibold text-slate-700 dark:text-slate-300">Syncing with Turso Database...</p>
+                </div>
+
+                <div id="tab-dashboard" class="tab-content space-y-6">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Revenue (LKR)</p>
+                                <h3 id="kpiTotalRevenue" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">Rs. 0.00</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center text-xl"><i class="fa-solid fa-coins"></i></div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Expenses (LKR)</p>
+                                <h3 id="kpiTotalExpenses" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">Rs. 0.00</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center text-xl"><i class="fa-solid fa-receipt"></i></div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Active Service Tasks</p>
+                                <h3 id="kpiActiveTasks" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">0</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center text-xl"><i class="fa-solid fa-list-check"></i></div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Assets Balance</p>
+                                <h3 id="kpiBankBalance" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">Rs. 0.00</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-600 flex items-center justify-center text-xl"><i class="fa-solid fa-building-columns"></i></div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                            <div class="flex items-center justify-between mb-4">
+                                <h2 class="font-bold text-slate-900 dark:text-white text-base">Brand Portfolio</h2>
+                                <button onclick="switchTab('brands')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-500">View All</button>
+                            </div>
+                            <div id="dashboardBrandsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-4">
+                                <h2 class="font-bold text-slate-900 dark:text-white text-base">Recent Service Tasks</h2>
+                                <button onclick="switchTab('tasks')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-500">Task Manager</button>
+                            </div>
+                            <div class="flex-1 w-full">
+                                <table class="w-full text-left text-xs mobile-table-card">
+                                    <thead class="hidden sm:table-header-group">
+                                        <tr class="text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                                            <th class="pb-3 font-semibold">Service Task</th>
+                                            <th class="pb-3 font-semibold">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="dashboardTasksTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-brands" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Our Subsidiary Brands</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Specialized operational divisions.</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6" id="brandsFullGrid"></div>
+                </div>
+
+                <div id="tab-tasks" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Service Task & Payment Manager</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Track tasks, associated payments, and creator edits.</p>
+                        </div>
+                        <div class="flex items-center space-x-3 w-full sm:w-auto">
+                            <button onclick="exportTableToCSV('tasksTable', '360management_Tasks')" class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-file-csv"></i><span>Export List</span>
+                            </button>
+                            <button onclick="openTaskModal()" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/30 flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-plus"></i><span>Create Task</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                        <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-3">
+                            <div class="relative w-full sm:w-64">
+                                <i class="fa-solid fa-search absolute left-3 top-3 text-xs text-slate-400"></i>
+                                <input type="text" id="taskSearchInput" onkeyup="renderTasksTable()" placeholder="Search tasks or clients..." class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                            </div>
+                            <div class="flex items-center space-x-2 w-full sm:w-auto text-xs text-slate-500 dark:text-slate-400">
+                                <span>Status Filter:</span>
+                                <select id="taskStatusFilter" onchange="renderTasksTable()" class="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-semibold focus:outline-none">
+                                    <option value="ALL">All</option><option value="Pending">Pending</option><option value="In Progress">In Progress</option><option value="Review">Review</option><option value="Completed">Completed</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto w-full">
+                            <table id="tasksTable" class="w-full text-left text-xs mobile-table-card">
+                                <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                    <tr>
+                                        <th class="py-3 px-4 font-semibold">Task ID & Service</th>
+                                        <th class="py-3 px-4 font-semibold hidden md:table-cell">Brand</th>
+                                        <th class="py-3 px-4 font-semibold">Client Name</th>
+                                        <th class="py-3 px-4 font-semibold">Financials & Payments</th>
+                                        <th class="py-3 px-4 font-semibold">Status & Creator</th>
+                                        <th class="py-3 px-4 font-semibold text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tasksTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-sales" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Sales & Revenue Tracking</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Record payments. Automatically applies double-entry logic to ledgers.</p>
+                        </div>
+                        <div class="flex items-center space-x-3 w-full sm:w-auto">
+                            <button onclick="exportTableToCSV('salesTable', '360management_Sales')" class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-file-csv"></i><span>Export</span>
+                            </button>
+                            <button onclick="openSaleModal()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md shadow-emerald-600/30 flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-plus"></i><span>Record Sale</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table id="salesTable" class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">Ref</th>
+                                    <th class="py-3 px-4 font-semibold">Client</th>
+                                    <th class="py-3 px-4 font-semibold">Linked Task</th>
+                                    <th class="py-3 px-4 font-semibold">Double Entry Ledgers</th>
+                                    <th class="py-3 px-4 font-semibold">Amount (LKR)</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="salesTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-expenses" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Expenses & Payouts</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Track company overheads with strict ledger accounting.</p>
+                        </div>
+                        <div class="flex items-center space-x-3 w-full sm:w-auto">
+                            <button onclick="exportTableToCSV('expensesTable', '360management_Expenses')" class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-file-csv"></i><span>Export</span>
+                            </button>
+                            <button onclick="openExpenseModal()" class="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md shadow-rose-600/30 flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-plus"></i><span>Record Expense</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table id="expensesTable" class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">Title</th>
+                                    <th class="py-3 px-4 font-semibold">Category</th>
+                                    <th class="py-3 px-4 font-semibold">Double Entry Ledgers</th>
+                                    <th class="py-3 px-4 font-semibold">Amount (LKR)</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="expensesTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-journals" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">General Journal Entries</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Record manual debit and credit transactions across all ledgers.</p>
+                        </div>
+                        <button onclick="openJournalModal()" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/30 flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i><span>New Journal Entry</span>
+                        </button>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">Date / Ref</th>
+                                    <th class="py-3 px-4 font-semibold">Description</th>
+                                    <th class="py-3 px-4 font-semibold">Debit Ledger</th>
+                                    <th class="py-3 px-4 font-semibold">Credit Ledger</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Amount (LKR)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="journalsTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-banking" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Current Assets & Liabilities</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Track Cash & Equivalents along with Current Liabilities based on ledgers.</p>
+                        </div>
+                        <button onclick="switchTab('ledgers')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/30">
+                            <i class="fa-solid fa-book-bookmark mr-2"></i>Manage Ledgers
+                        </button>
+                    </div>
+
+                    <h3 class="font-bold text-slate-900 dark:text-white mt-4 mb-2">Current Assets (Cash & Equivalents)</h3>
+                    <div id="bankAccountsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+                    
+                    <h3 class="font-bold text-slate-900 dark:text-white mt-8 mb-2">Current Liabilities</h3>
+                    <div id="liabilitiesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+                </div>
+
+                <div id="tab-ledgers" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">General & Sub-Ledger Accounts</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Hierarchical Chart of Accounts for double-entry tracking.</p>
+                        </div>
+                        <div class="flex items-center space-x-3 w-full sm:w-auto">
+                            <button onclick="exportTableToCSV('ledgersTable', '360management_Ledgers')" class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md">
+                                <i class="fa-solid fa-file-csv mr-2"></i>Export Ledgers CSV
+                            </button>
+                            <button onclick="openLedgerModal()" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md">
+                                <i class="fa-solid fa-plus mr-2"></i>Add Ledger
+                            </button>
+                        </div>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table id="ledgersTable" class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">Ledger Code & Name</th>
+                                    <th class="py-3 px-4 font-semibold">Category</th>
+                                    <th class="py-3 px-4 font-semibold">Balance (LKR)</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ledgersTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-reconciliation" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Bank Reconciliation</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Tick off statements and match variances to zero for Cash & Equivalent Ledgers.</p>
+                        </div>
+                        <div class="flex items-center space-x-3 w-full sm:w-auto">
+                            <select id="reconAccountSelector" onchange="renderBankReconciliation()" class="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none w-full sm:w-auto"></select>
+                        </div>
+                    </div>
+                    <div id="reconContentContainer" class="grid grid-cols-1 lg:grid-cols-3 gap-6"></div>
+                </div>
+
+                <div id="tab-reports" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div><h2 class="text-lg font-bold text-slate-900 dark:text-white">Income Statement Report Center</h2></div>
+                        <div class="flex items-center space-x-3">
+                            <button onclick="window.print()" class="bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow">
+                                <i class="fa-solid fa-print mr-2"></i>Print / Save PDF
+                            </button>
+                            <button onclick="exportCurrentReportCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow">
+                                <i class="fa-solid fa-file-csv mr-2"></i>Export CSV
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col space-y-2 h-fit">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Company & Financial</span>
+                            <button onclick="loadReport('pnl')" class="text-left px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 transition-colors" id="btnRep-pnl">Profit & Loss</button>
+                            <button onclick="loadReport('coa')" class="text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors" id="btnRep-coa">Chart of Accounts</button>
+                            <button onclick="loadReport('recon')" class="text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors" id="btnRep-recon">Reconciliation Summary</button>
+                            <button onclick="loadReport('tasks')" class="text-left px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors" id="btnRep-tasks">Task Financials</button>
+                        </div>
+
+                        <div class="lg:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm overflow-x-auto">
+                            <div id="reportFilters" class="flex flex-wrap gap-3 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
+                                <select id="reportBrandSelector" onchange="renderCurrentReport()" class="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none">
+                                    <option value="ALL">All Allowed Brands (Consolidated)</option>
+                                </select>
+                                <div id="dynamicReportFilters"></div>
+                            </div>
+                            <div id="reportViewerContent" class="space-y-6 min-w-[600px]"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-history" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Transaction Audit History</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Complete log of all tasks, sales, and expenses created across the system.</p>
+                        </div>
+                        <button onclick="exportTableToCSV('historyTable', '360management_AuditHistory')" class="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow">
+                            <i class="fa-solid fa-file-csv mr-2"></i>Export Log
+                        </button>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">Timestamp / ID</th>
+                                    <th class="py-3 px-4 font-semibold">Action & Details</th>
+                                    <th class="py-3 px-4 font-semibold">Brand</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Created By</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="tab-users" class="tab-content hidden space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 dark:text-white">User Control Panel & System</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Manage access permissions, backup, and restore database.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto mt-4 sm:mt-0">
+                            <button onclick="backupDatabase()" class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-download"></i><span>Backup DB</span>
+                            </button>
+                            <label class="w-full sm:w-auto bg-slate-800 dark:bg-slate-700 hover:bg-slate-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2 cursor-pointer mb-0">
+                                <i class="fa-solid fa-upload"></i><span>Restore DB</span>
+                                <input type="file" accept=".json" class="hidden" onchange="restoreDatabase(event)">
+                            </label>
+                            <button onclick="openUserModal()" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-user-plus"></i><span>Add New User</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden w-full">
+                        <table class="w-full text-left text-xs mobile-table-card">
+                            <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider hidden sm:table-header-group">
+                                <tr>
+                                    <th class="py-3 px-4 font-semibold">User Details</th>
+                                    <th class="py-3 px-4 font-semibold">Authorized Brands & Modules</th>
+                                    <th class="py-3 px-4 font-semibold text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="usersTableBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Modals -->
+    <div id="userModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
+                <h3 id="userModalTitle" class="font-bold text-slate-900 dark:text-white text-base">Add New User</h3>
+                <button type="button" onclick="closeModal('userModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleUserSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="userId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Full Name</label>
+                    <input type="text" id="userName" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Email Address</label>
+                    <input type="email" id="userEmail" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">Brand Access (Tick authorized brands)</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="brandCbAll" value="All Brands" onchange="toggleAllBrands(this)" class="w-4 h-4 text-indigo-600 rounded border-slate-300"> <span class="text-xs font-bold text-slate-900 dark:text-white">All Brands (Full Access)</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="Revawe Solutions" class="specific-brand-cb w-4 h-4 text-indigo-600 rounded border-slate-300"> <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Revawe Solutions</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="Hire Now Lanka" class="specific-brand-cb w-4 h-4 text-indigo-600 rounded border-slate-300"> <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Hire Now Lanka</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="Ceynex" class="specific-brand-cb w-4 h-4 text-indigo-600 rounded border-slate-300"> <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Ceynex</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="BizFin corporate" class="specific-brand-cb w-4 h-4 text-indigo-600 rounded border-slate-300"> <span class="text-xs font-medium text-slate-700 dark:text-slate-300">BizFin corporate</span></label>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Password</label>
+                    <input type="text" id="userPassword" required placeholder="Assign password" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">Module Access Permissions (Tick allowed tabs)</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="dashboard" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Dashboard</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="brands" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Brands</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="tasks" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Tasks</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="sales" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Sales</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="expenses" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Expenses</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="journals" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Journals</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="banking" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Banking</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="ledgers" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Ledgers</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="reconciliation" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Recon</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="reports" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">Reports</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="history" class="perm-cb w-4 h-4 text-indigo-600 rounded"> <span class="text-xs">History</span></label>
+                        <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" value="users" class="perm-cb w-4 h-4 text-rose-500 rounded"> <span class="text-xs font-bold text-rose-600">Users</span></label>
+                    </div>
+                </div>
+                <div class="flex justify-end pt-3"><button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md">Save User</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Create / Edit Task Modal -->
+    <div id="taskModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
+                <h3 id="taskModalTitle" class="font-bold text-slate-900 dark:text-white text-base">Create New Service Task</h3>
+                <button type="button" onclick="closeModal('taskModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="taskForm" onsubmit="handleTaskSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="taskId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Target Brand</label>
+                    <select id="taskBrand" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                        <option value="Revawe Solutions">Revawe Solutions</option>
+                        <option value="Hire Now Lanka">Hire Now Lanka</option>
+                        <option value="Ceynex">Ceynex</option>
+                        <option value="BizFin corporate">BizFin corporate</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Task Title</label>
+                    <input type="text" id="taskTitle" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Client Name</label>
+                        <input type="text" id="taskClient" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Deadline Date</label>
+                        <input type="date" id="taskDeadline" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Service Status</label>
+                        <select id="taskStatus" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                            <option value="Pending">Pending</option><option value="In Progress">In Progress</option><option value="Review">Review</option><option value="Completed">Completed</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Total Agreed Fee (LKR)</label>
+                        <input type="number" step="0.01" id="taskFee" placeholder="0.00" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none">
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                    <button type="button" onclick="closeModal('taskModal')" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md">Save Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Sale Double-Entry Modal -->
+    <div id="addSaleModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
+                <h3 id="saleModalTitle" class="font-bold text-slate-900 dark:text-white text-base">Record Sale & Payment</h3>
+                <button type="button" onclick="closeModal('addSaleModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleSaleSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="saleId">
+                <select id="saleBrand" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3"><option value="Revawe Solutions">Revawe Solutions</option><option value="Hire Now Lanka">Hire Now Lanka</option><option value="Ceynex">Ceynex</option><option value="BizFin corporate">BizFin corporate</option></select>
+                <input type="text" id="saleClient" required placeholder="Client Name" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3">
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                    <input type="number" step="0.01" id="saleAmount" required placeholder="Amount (LKR)" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
+                    <select id="saleMethod" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"><option value="Bank Transfer">Bank Transfer</option><option value="Cash">Cash</option><option value="Cheque">Cheque</option></select>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Debit Asset Ledger (Deposit To)</label>
+                    <input type="text" placeholder="Search Asset Account..." oninput="populateLedgerSelect('saleAccount', 'Asset', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="saleAccount" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Credit Income Ledger</label>
+                    <input type="text" placeholder="Search Income Account..." oninput="populateLedgerSelect('saleLedger', 'Income', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="saleLedger" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Link to Service Task</label>
+                <select id="saleTaskLink" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3"></select>
+                <div class="flex justify-end space-x-3 pt-3"><button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white shadow-md">Save Sale</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Expense Double-Entry Modal -->
+    <div id="addExpenseModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
+                <h3 id="expenseModalTitle" class="font-bold text-slate-900 dark:text-white text-base">Record Expense</h3>
+                <button type="button" onclick="closeModal('addExpenseModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleExpenseSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="expenseId">
+                <input type="text" id="expenseTitle" required placeholder="Expense Title" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3">
+                <select id="expenseBrand" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3"><option value="Revawe Solutions">Revawe Solutions</option><option value="Hire Now Lanka">Hire Now Lanka</option><option value="Ceynex">Ceynex</option><option value="BizFin corporate">BizFin corporate</option></select>
+                <select id="expenseCategory" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3"><option value="Operational">Operational</option><option value="Vendor Payout">Vendor Payout</option><option value="Payroll">Payroll</option><option value="Marketing">Marketing</option></select>
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                    <input type="number" step="0.01" id="expenseAmount" required placeholder="Amount (LKR)" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
+                    <select id="expenseMethod" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"><option value="Bank Transfer">Bank Transfer</option><option value="Cash">Cash</option><option value="Cheque">Cheque</option></select>
+                </div>
+                
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Debit Expense Ledger</label>
+                    <input type="text" placeholder="Search Expense Account..." oninput="populateLedgerSelect('expenseLedger', 'Expense', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="expenseLedger" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Credit Asset Ledger (Pay From)</label>
+                    <input type="text" placeholder="Search Asset Account..." oninput="populateLedgerSelect('expenseAccount', 'Asset', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="expenseAccount" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <div class="flex justify-end space-x-3 pt-3"><button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white shadow-md">Save Expense</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add Journal Modal -->
+    <div id="addJournalModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
+                <h3 class="font-bold text-slate-900 dark:text-white text-base">Record Journal Entry</h3>
+                <button type="button" onclick="closeModal('addJournalModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleJournalSubmit(event)" class="p-6 space-y-4">
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                    <input type="date" id="journalDate" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
+                    <select id="journalBrand" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"><option value="Revawe Solutions">Revawe Solutions</option><option value="Hire Now Lanka">Hire Now Lanka</option><option value="Ceynex">Ceynex</option><option value="BizFin corporate">BizFin corporate</option></select>
+                </div>
+                <input type="text" id="journalDesc" required placeholder="Entry Description" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3">
+                <input type="number" step="0.01" id="journalAmount" required placeholder="Amount (LKR)" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3">
+                
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Debit Ledger</label>
+                    <input type="text" placeholder="Search any Account..." oninput="populateLedgerSelect('journalDrLedger', 'ALL', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="journalDrLedger" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Credit Ledger</label>
+                    <input type="text" placeholder="Search any Account..." oninput="populateLedgerSelect('journalCrLedger', 'ALL', this.value)" onkeydown="if(event.keyCode===13) event.preventDefault();" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-xl px-3 py-1.5 text-xs focus:outline-none border-b-0">
+                    <select id="journalCrLedger" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-b-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"></select>
+                </div>
+
+                <div class="flex justify-end space-x-3 pt-3"><button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white shadow-md">Post Entry</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Ledger Modal -->
+    <div id="ledgerModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h3 id="ledgerModalTitle" class="font-bold text-slate-900 dark:text-white text-base">Add Ledger</h3>
+                <button type="button" onclick="closeModal('ledgerModal')" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="handleLedgerSubmit(event)" class="p-6 space-y-4">
+                <input type="hidden" id="ledgerOriginalCode">
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                    <input type="text" id="ledgerCode" required placeholder="Code (e.g. 4001)" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
+                    <select id="ledgerCategory" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"><option value="Income">Income</option><option value="Expense">Expense</option><option value="Asset">Asset</option><option value="Liability">Liability</option></select>
+                </div>
+                <input type="text" id="ledgerName" required placeholder="Account Name" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3">
+                <select id="ledgerParent" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 mb-3"></select>
+                <div class="grid grid-cols-2 gap-4 mb-3">
+                    <select id="ledgerBrand" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200"><option value="All Brands">All Brands</option><option value="Revawe Solutions">Revawe Solutions</option><option value="Hire Now Lanka">Hire Now Lanka</option><option value="Ceynex">Ceynex</option><option value="BizFin corporate">BizFin corporate</option></select>
+                    <input type="number" step="0.01" id="ledgerBalance" required placeholder="Initial Bal" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
+                </div>
+                <div class="flex justify-end"><button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white">Save Ledger</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NOTIFICATION TOAST -->
+    <div id="notificationBox" class="fixed bottom-6 right-6 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 transform transition-all duration-300 translate-y-20 opacity-0 z-[100]">
+        <i id="notificationIcon" class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+        <span id="notificationText" class="text-xs font-semibold">Notification message</span>
+    </div>
+
+    <script>
+        window.state = {
+            currentUser: null,
+            currentBrandFilter: "ALL",
+            currentReportParams: { type: 'pnl' },
+            brands: [
+                { name: "Revawe Solutions", subtitle: "Sales & Marketing, Event Management", desc: "Comprehensive corporate promotions, digital sales strategies, and professional event management." },
+                { name: "Hire Now Lanka", subtitle: "HR / Labour / Manpower", desc: "Specialized recruitment, professional staffing, and skilled manpower workforce solutions." },
+                { name: "Ceynex", subtitle: "Website / Accounting, Management Systems Design", desc: "Modern web development, custom accounting software, and business management systems architecture." },
+                { name: "BizFin corporate", subtitle: "Accounting + Finance + Tax + Company Registration + Advisory", desc: "Expert financial accounting, taxation filings, company incorporation, and corporate secretarial advisory." }
+            ],
+            tasks: [],
+            sales: [],
+            expenses: [],
+            journals: [], 
+            ledgers: [],
+            reconciliationReports: [],
+            users: [],
+            auditHistory: []
+        };
+
+        const TURSO_URL = "https://360management-41423rsdfr.aws-ap-south-1.turso.io/v2/pipeline";
+        const TURSO_TOKEN = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTE0NjA4NDIsImlkIjoiMDFhMTFiNGUtZTIwMS03MmNjLThmOTQtZWJiNzY3NGQyYzcwIiwia2lkIjoiT0otM3VlWmx5UFd3NTdJcE9LNEN2TWpULTdKVmhtMTRFUXlJcDlMeTJ6TSIsInJpZCI6IjhmOGZiYTNkLTIzODctNGFkMS1iMzJkLWQ4YjQwNDljOTVjYSJ9.oldyLuaIqng1hbb3HnUgLhZjKU2ge3bdJGP7Lsi6azA4jeQVp7Ko6J8k9F4jV_8-S1smsApOkDvR_jsJSXP8CQ";
+        
+        async function tursoExecute(sql, args = []) {
+            try {
+                const formattedArgs = args.map(arg => {
+                    if (typeof arg === 'number') return { type: "float", value: arg };
+                    if (arg === null) return { type: "null" };
+                    return { type: "text", value: String(arg) };
+                });
+                const res = await fetch(TURSO_URL, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${TURSO_TOKEN}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ requests: [{ type: "execute", stmt: { sql: sql, args: formattedArgs } }, { type: "close" }] })
+                });
+                if (!res.ok) throw new Error("Turso Error");
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+                if (!data || !data.results || !data.results[0] || !data.results[0].response || !data.results[0].response.result) {
+                    throw new Error("Invalid Turso response format");
+                }
+                const result = data.results[0].response.result;
+                if (!result) return { rows: [] };
+                const cols = result.cols.map(c => c.name);
+                const rows = result.rows.map(row => {
+                    let obj = {};
+                    row.forEach((val, i) => obj[cols[i]] = val.value);
+                    return obj;
+                });
+                return { rows };
+            } catch (error) {
+                console.error("DB Sync failed", error);
+                throw error;
+            }
+        }
+
+        function isBrandAllowed(brandName) {
+            if (!window.state.currentUser) return false;
+            const userBrands = window.state.currentUser.brand || 'All Brands';
+            if (userBrands.includes('All Brands')) return true;
+            return userBrands.split(',').includes(brandName);
+        }
+
+        async function logAudit(action, brand, details) {
+            const audit = {
+                id: `AUD-${Math.floor(1000+Math.random()*9000)}`,
+                timestamp: new Date().toLocaleString(),
+                action: action,
+                brand: brand || 'General',
+                details: details,
+                userName: window.state.currentUser ? window.state.currentUser.name : 'System'
+            };
+            window.state.auditHistory.unshift(audit);
+            try { await tursoExecute("INSERT INTO audit_history (id, timestamp, action, brand, details, userName) VALUES (?,?,?,?,?,?)", Object.values(audit)); } catch(e){}
+            if(!document.getElementById('tab-history').classList.contains('hidden')) renderHistoryTable();
+        }
+
+        function toggleAllBrands(cb) {
+            const specifics = document.querySelectorAll('.specific-brand-cb');
+            specifics.forEach(s => {
+                s.disabled = cb.checked;
+                if (cb.checked) s.checked = false;
+            });
+        }
+
+        async function initDB() {
+            try {
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT, email TEXT, brand TEXT, status TEXT, password TEXT, permissions TEXT)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, brand TEXT, title TEXT, client TEXT, status TEXT, creatorId TEXT, creatorName TEXT, deadline TEXT, fee REAL, amountPaid REAL DEFAULT 0)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS sales (id TEXT PRIMARY KEY, brand TEXT, client TEXT, amount REAL, account TEXT, taskId TEXT, ledgerCode TEXT, date TEXT, reconciled INTEGER DEFAULT 0, creatorName TEXT)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS expenses (id TEXT PRIMARY KEY, title TEXT, brand TEXT, category TEXT, amount REAL, account TEXT, ledgerCode TEXT, date TEXT, reconciled INTEGER DEFAULT 0, creatorName TEXT)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS ledgers (code TEXT PRIMARY KEY, name TEXT, category TEXT, brand TEXT, balance REAL, parentCode TEXT)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS reconciliation_reports (id TEXT PRIMARY KEY, account TEXT, date TEXT, statementBalance REAL, clearedBalance REAL)`);
+                
+                // New Tables for fixed features
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS audit_history (id TEXT PRIMARY KEY, timestamp TEXT, action TEXT, brand TEXT, details TEXT, userName TEXT)`);
+                await tursoExecute(`CREATE TABLE IF NOT EXISTS journal_entries (id TEXT PRIMARY KEY, date TEXT, brand TEXT, description TEXT, drLedger TEXT, crLedger TEXT, amount REAL, creatorName TEXT)`);
+
+                // Ensure columns exist on older DBs
+                try { await tursoExecute("ALTER TABLE users ADD COLUMN password TEXT DEFAULT 'admin123'"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE users ADD COLUMN permissions TEXT DEFAULT 'dashboard,tasks'"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE tasks ADD COLUMN creatorName TEXT"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE tasks ADD COLUMN amountPaid REAL DEFAULT 0"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE sales ADD COLUMN reconciled INTEGER DEFAULT 0"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE sales ADD COLUMN creatorName TEXT"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE sales ADD COLUMN method TEXT DEFAULT 'Bank Transfer'"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE expenses ADD COLUMN reconciled INTEGER DEFAULT 0"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE expenses ADD COLUMN creatorName TEXT"); } catch(e){}
+                try { await tursoExecute("ALTER TABLE expenses ADD COLUMN method TEXT DEFAULT 'Bank Transfer'"); } catch(e){}
+
+                window.state.users = (await tursoExecute("SELECT * FROM users")).rows || [];
+                window.state.tasks = (await tursoExecute("SELECT * FROM tasks")).rows || [];
+                window.state.sales = (await tursoExecute("SELECT * FROM sales")).rows || [];
+                window.state.expenses = (await tursoExecute("SELECT * FROM expenses")).rows || [];
+                window.state.ledgers = (await tursoExecute("SELECT * FROM ledgers")).rows || [];
+                window.state.auditHistory = (await tursoExecute("SELECT * FROM audit_history ORDER BY timestamp DESC")).rows || [];
+                window.state.journals = (await tursoExecute("SELECT * FROM journal_entries ORDER BY date DESC")).rows || [];
+                try { window.state.reconciliationReports = (await tursoExecute("SELECT * FROM reconciliation_reports")).rows || []; } catch(e){ window.state.reconciliationReports = []; }
+
+                if (!window.state.users || window.state.users.length === 0) {
+                    const defaultUser = { 
+                        id: "USR-01", name: "Admin Director", email: "director@360management.lk", 
+                        brand: "All Brands", status: "Active", password: "admin123", 
+                        permissions: "dashboard,brands,tasks,sales,expenses,journals,banking,ledgers,reconciliation,reports,history,users" 
+                    };
+                    window.state.users.push(defaultUser);
+                    try { await tursoExecute("INSERT INTO users (id, name, email, brand, status, password, permissions) VALUES (?,?,?,?,?,?,?)", [defaultUser.id, defaultUser.name, defaultUser.email, defaultUser.brand, defaultUser.status, defaultUser.password, defaultUser.permissions]); } catch(e){}
+                }
+
+                if (window.state.ledgers.length === 0) {
+                    const defaultLedgers = [
+                        { code: "1000", name: "Cash & Equivalents (Main)", category: "Asset", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "1010", name: "Commercial Bank - LKR", category: "Asset", brand: "All Brands", balance: 0, parentCode: "1000" },
+                        { code: "1100", name: "Accounts Receivable", category: "Asset", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "2000", name: "Accounts Payable", category: "Liability", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "4000", name: "Sales Revenue", category: "Income", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "4010", name: "Service Income", category: "Income", brand: "All Brands", balance: 0, parentCode: "4000" },
+                        { code: "5000", name: "Cost of Goods Sold", category: "Expense", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "6000", name: "Operating Expenses", category: "Expense", brand: "All Brands", balance: 0, parentCode: "" },
+                        { code: "6010", name: "Payroll", category: "Expense", brand: "All Brands", balance: 0, parentCode: "6000" },
+                        { code: "6020", name: "Marketing", category: "Expense", brand: "All Brands", balance: 0, parentCode: "6000" }
+                    ];
+                    for(let l of defaultLedgers) {
+                        window.state.ledgers.push(l);
+                        try{ await tursoExecute("INSERT INTO ledgers (code, name, category, brand, balance, parentCode) VALUES (?,?,?,?,?,?)", Object.values(l)); }catch(e){}
+                    }
+                }
+
+                if (document.getElementById('dbStatusBadge')) {
+                    document.getElementById('dbStatusBadge').className = "hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:border-emerald-500/20 text-xs font-semibold";
+                    document.getElementById('dbStatusBadge').innerHTML = '<i class="fa-solid fa-circle text-[8px]"></i><span>DB Connected</span>';
+                }
+            } catch(e) {
+                console.error("Working in local fallback mode.", e);
+                if (document.getElementById('dbStatusBadge')) {
+                    document.getElementById('dbStatusBadge').className = "hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:border-rose-500/20 text-xs font-semibold";
+                    document.getElementById('dbStatusBadge').innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>Database Offline</span>';
+                }
+            } finally {
+                const savedUserId = localStorage.getItem('360_active_user_id');
+                const bootScreen = document.getElementById('bootScreen');
+                
+                if (savedUserId) {
+                    const foundUser = window.state.users.find(u => u.id === savedUserId);
+                    if (foundUser) {
+                        window.state.currentUser = foundUser;
+                        document.getElementById('currentUserName').innerText = foundUser.name;
+                        document.getElementById('currentUserAvatar').innerText = foundUser.name.substring(0,2).toUpperCase();
+                        document.getElementById('loginScreen').classList.add('hidden');
+                        document.getElementById('app').classList.remove('hidden');
+                        applyRolePermissions();
+                        refreshAllViews();
+                    } else {
+                        localStorage.removeItem('360_active_user_id');
+                        document.getElementById('loginScreen').classList.remove('hidden');
+                    }
+                } else {
+                    document.getElementById('loginScreen').classList.remove('hidden');
+                }
+                if (bootScreen) bootScreen.classList.add('hidden');
+            }
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('loginEmail').value;
+            const pass = document.getElementById('loginPassword').value;
+            const user = window.state.users.find(u => u.email === email && u.password === pass);
+
+            if (user) {
+                document.getElementById('loginError').classList.add('hidden');
+                window.state.currentUser = user;
+                localStorage.setItem('360_active_user_id', user.id);
+                
+                document.getElementById('currentUserName').innerText = user.name;
+                document.getElementById('currentUserAvatar').innerText = user.name.substring(0,2).toUpperCase();
+                
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('app').classList.remove('hidden');
+                
+                applyRolePermissions();
+                refreshAllViews();
+                showNotification(`Welcome back, ${user.name}!`);
+            } else {
+                document.getElementById('loginError').classList.remove('hidden');
+            }
+        }
+
+        function handleLogout() {
+            window.state.currentUser = null;
+            localStorage.removeItem('360_active_user_id');
+            document.getElementById('loginEmail').value = '';
+            document.getElementById('loginPassword').value = '';
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('app').classList.add('hidden');
+        }
+
+        function applyRolePermissions() {
+            const user = window.state.currentUser;
+            let allowed = user.permissions ? user.permissions.split(',') : ['dashboard', 'tasks'];
+
+            const gbf = document.getElementById('globalBrandFilter');
+            if (gbf) {
+                if (user.brand.includes('All Brands')) {
+                    gbf.disabled = false;
+                    gbf.innerHTML = `<option value="ALL">All Brands (Consolidated)</option><option value="Revawe Solutions">Revawe Solutions</option><option value="Hire Now Lanka">Hire Now Lanka</option><option value="Ceynex">Ceynex</option><option value="BizFin corporate">BizFin corporate</option>`;
+                } else {
+                    const allowedBrands = user.brand.split(',');
+                    gbf.innerHTML = allowedBrands.length > 1 ? '<option value="ALL">All Allowed Brands</option>' : '';
+                    allowedBrands.forEach(b => { gbf.innerHTML += `<option value="${b}">${b}</option>`; });
+                    if (allowedBrands.length === 1) {
+                        gbf.value = allowedBrands[0];
+                        window.state.currentBrandFilter = allowedBrands[0];
+                        gbf.disabled = true;
+                    } else {
+                        gbf.value = "ALL";
+                        window.state.currentBrandFilter = "ALL";
+                        gbf.disabled = false;
+                    }
+                }
+            }
+
+            const allNavs = ['dashboard', 'brands', 'tasks', 'sales', 'expenses', 'journals', 'banking', 'ledgers', 'reconciliation', 'reports', 'history', 'users'];
+            allNavs.forEach(nav => {
+                const el = document.getElementById(`nav-${nav}`);
+                if (el) el.style.display = allowed.includes(nav) ? 'flex' : 'none';
+            });
+
+            const adminSec = document.getElementById('adminSectionHeader');
+            if (adminSec) adminSec.style.display = allowed.includes('users') ? 'block' : 'none';
+
+            if (allowed.length > 0 && !allowed.includes('dashboard')) {
+                switchTab(allowed[0]);
+            } else {
+                switchTab('dashboard');
+            }
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-link').forEach(el => {
+                el.classList.remove('bg-indigo-600', 'text-white', 'shadow-lg', 'shadow-indigo-600/30');
+                el.classList.add('hover:bg-slate-800/60', 'text-slate-400');
+            });
+            const activeNav = document.getElementById(`nav-${tabId}`);
+            if (activeNav) {
+                activeNav.classList.remove('hover:bg-slate-800/60', 'text-slate-400');
+                activeNav.classList.add('bg-indigo-600', 'text-white', 'shadow-lg', 'shadow-indigo-600/30');
+            }
+
+            const t = {
+                dashboard: ["Dashboard Overview", "Welcome back! Here is your complete company snapshot."],
+                brands: ["360management Brands", "Subsidiary business divisions and specialized sectors."],
+                tasks: ["Service Task Manager", "Real-time task tracking and creator edit permissions."],
+                sales: ["Sales & Revenue", "Client payments and double-entry income tracking."],
+                expenses: ["Expenses & Pay", "Operational costs tracking bound to active ledgers."],
+                journals: ["Journal Entries", "Custom double entry adjustments for any ledger account."],
+                banking: ["Current Assets & Liabilities", "Track Cash & Equivalent Assets alongside Liabilities."],
+                ledgers: ["Ledger Accounts", "Chart of accounts management, categories, and balances."],
+                reports: ["Enterprise Report Center", "Generate standard QuickBooks style financial statements."],
+                reconciliation: ["Bank Reconciliation", "Tick off statements against your Bank Ledgers."],
+                history: ["Transaction Audit History", "Complete activity log of company records."],
+                users: ["User Control Panel", "Employee roles, brand assignments, and access permissions."]
+            };
+            document.getElementById('pageTitle').innerText = t[tabId][0];
+            document.getElementById('pageSubtitle').innerText = t[tabId][1];
+
+            if (tabId === 'reports') loadReport('pnl');
+            if (tabId === 'reconciliation') renderBankReconciliation();
+            if (tabId === 'history') renderHistoryTable();
+            document.getElementById('sidebar').classList.add('-translate-x-full');
+        }
+
+        function toggleSidebarMobile() { document.getElementById('sidebar').classList.toggle('-translate-x-full'); }
+        function toggleTheme() {
+            const html = document.documentElement;
+            html.classList.toggle('dark');
+            document.getElementById('themeIcon').className = html.classList.contains('dark') ? "fa-solid fa-sun" : "fa-solid fa-moon";
+        }
+        function openModal(modalId) { document.getElementById(modalId).classList.remove('hidden'); }
+        function closeModal(modalId) { document.getElementById(modalId).classList.add('hidden'); }
+        function filterByBrand(b) { window.state.currentBrandFilter = b; refreshAllViews(); showNotification(`Brand filtered: ${b}`); }
+
+        function populateLedgerSelect(selectId, category, searchTerm = '') {
+            const sel = document.getElementById(selectId);
+            if(!sel) return;
+            const term = searchTerm.toLowerCase();
+            let html = `<option value="" disabled selected>-- Select Ledger --</option>`;
+            
+            const ledgers = window.state.ledgers.filter(l => !category || l.category === category || category === 'ALL');
+            
+            const mains = ledgers.filter(l => !l.parentCode);
+            mains.forEach(main => {
+                const subs = ledgers.filter(l => l.parentCode === main.code);
+                const mainMatches = main.name.toLowerCase().includes(term) || main.code.toLowerCase().includes(term);
+                const hasMatchingSub = subs.some(s => s.name.toLowerCase().includes(term) || s.code.toLowerCase().includes(term));
+                
+                if (mainMatches || hasMatchingSub || term === '') {
+                    html += `<option value="${main.code}" class="font-bold">${main.code} - ${main.name} (Main)</option>`;
+                    subs.forEach(sub => {
+                        if (sub.name.toLowerCase().includes(term) || sub.code.toLowerCase().includes(term) || mainMatches || term === '') {
+                            html += `<option value="${sub.code}">&nbsp;&nbsp;&nbsp;&nbsp;↳ ${sub.code} - ${sub.name}</option>`;
+                        }
+                    });
+                }
+            });
+            sel.innerHTML = html;
+        }
+
+        function openSaleModal() {
+            document.getElementById('saleId').value = '';
+            document.getElementById('saleClient').value = '';
+            document.getElementById('saleAmount').value = '';
+            document.getElementById('saleModalTitle').innerText = 'Record Sale & Payment';
+            populateLedgerSelect('saleAccount', 'Asset', '');
+            populateLedgerSelect('saleLedger', 'Income', '');
+            openModal('addSaleModal');
+        }
+        
+        function openEditSaleModal(id) {
+            const s = window.state.sales.find(x => x.id === id);
+            if(!s) return;
+            populateLedgerSelect('saleAccount', 'Asset', '');
+            populateLedgerSelect('saleLedger', 'Income', '');
+            document.getElementById('saleId').value = s.id;
+            document.getElementById('saleBrand').value = s.brand;
+            document.getElementById('saleClient').value = s.client;
+            document.getElementById('saleAmount').value = s.amount;
+            document.getElementById('saleMethod').value = s.method || 'Bank Transfer';
+            document.getElementById('saleAccount').value = s.account;
+            document.getElementById('saleTaskLink').value = s.taskId || '';
+            document.getElementById('saleLedger').value = s.ledgerCode;
+            document.getElementById('saleModalTitle').innerText = 'Edit Sale Record';
+            openModal('addSaleModal');
+        }
+
+        function openExpenseModal() {
+            document.getElementById('expenseId').value = '';
+            document.getElementById('expenseTitle').value = '';
+            document.getElementById('expenseAmount').value = '';
+            document.getElementById('expenseModalTitle').innerText = 'Record Expense';
+            populateLedgerSelect('expenseAccount', 'Asset', '');
+            populateLedgerSelect('expenseLedger', 'Expense', '');
+            openModal('addExpenseModal');
+        }
+
+        function openEditExpenseModal(id) {
+            const e = window.state.expenses.find(x => x.id === id);
+            if(!e) return;
+            populateLedgerSelect('expenseAccount', 'Asset', '');
+            populateLedgerSelect('expenseLedger', 'Expense', '');
+            document.getElementById('expenseId').value = e.id;
+            document.getElementById('expenseTitle').value = e.title;
+            document.getElementById('expenseBrand').value = e.brand;
+            document.getElementById('expenseCategory').value = e.category;
+            document.getElementById('expenseAmount').value = e.amount;
+            document.getElementById('expenseMethod').value = e.method || 'Bank Transfer';
+            document.getElementById('expenseAccount').value = e.account;
+            document.getElementById('expenseLedger').value = e.ledgerCode;
+            document.getElementById('expenseModalTitle').innerText = 'Edit Expense Record';
+            openModal('addExpenseModal');
+        }
+
+        function openJournalModal() {
+            document.getElementById('journalDate').value = new Date().toISOString().split('T')[0];
+            document.getElementById('journalDesc').value = '';
+            document.getElementById('journalAmount').value = '';
+            populateLedgerSelect('journalDrLedger', 'ALL', '');
+            populateLedgerSelect('journalCrLedger', 'ALL', '');
+            openModal('addJournalModal');
+        }
+        
+        function showNotification(message, type = 'success') {
+            const box = document.getElementById('notificationBox');
+            document.getElementById('notificationText').innerText = message;
+            document.getElementById('notificationIcon').className = type === 'error' ? "fa-solid fa-circle-exclamation text-rose-400 text-base" : "fa-solid fa-circle-check text-emerald-400 text-base";
+            box.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => box.classList.add('translate-y-20', 'opacity-0'), 3500);
+        }
+
+        function refreshAllViews() {
+            populateStaticDropdowns();
+            renderDashboard();
+            renderBrandsOverview();
+            renderTasksTable();
+            renderSalesTable();
+            renderExpensesTable();
+            renderJournalsTable();
+            renderBankAccounts(); // Now renders assets & liabilities
+            renderLedgersTable();
+            renderUsersTable();
+            renderHistoryTable();
+            if(!document.getElementById('tab-reports').classList.contains('hidden')) renderCurrentReport();
+            if(!document.getElementById('tab-reconciliation').classList.contains('hidden')) renderBankReconciliation();
+        }
+
+        function populateStaticDropdowns() {
+            const taskOpts = '<option value="">-- No Task Linked --</option>' + window.state.tasks.map(t => `<option value="${t.id}">${t.id} - ${t.title}</option>`).join('');
+            if(document.getElementById('saleTaskLink')) document.getElementById('saleTaskLink').innerHTML = taskOpts;
+            
+            const pLedgers = '<option value="">-- Main Account (No Parent) --</option>' + window.state.ledgers.filter(l => !l.parentCode).map(l => `<option value="${l.code}">${l.code} - ${l.name}</option>`).join('');
+            if(document.getElementById('ledgerParent')) document.getElementById('ledgerParent').innerHTML = pLedgers;
+        }
+
+        function renderDashboard() {
+            const allowedSales = window.state.sales.filter(s => isBrandAllowed(s.brand));
+            const allowedExpenses = window.state.expenses.filter(e => isBrandAllowed(e.brand));
+            const allowedTasks = window.state.tasks.filter(t => isBrandAllowed(t.brand));
+
+            const fs = window.state.currentBrandFilter === 'ALL' ? allowedSales : allowedSales.filter(s => s.brand === window.state.currentBrandFilter);
+            const fe = window.state.currentBrandFilter === 'ALL' ? allowedExpenses : allowedExpenses.filter(e => e.brand === window.state.currentBrandFilter);
+            const ft = window.state.currentBrandFilter === 'ALL' ? allowedTasks : allowedTasks.filter(t => t.brand === window.state.currentBrandFilter);
+
+            const totalAssets = window.state.ledgers.filter(l => l.category === 'Asset').reduce((a, c) => a + c.balance, 0);
+
+            document.getElementById('kpiTotalRevenue').innerText = `Rs. ${fs.reduce((a, c) => a + c.amount, 0).toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+            document.getElementById('kpiTotalExpenses').innerText = `Rs. ${fe.reduce((a, c) => a + c.amount, 0).toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+            document.getElementById('kpiActiveTasks').innerText = ft.filter(t => t.status !== 'Completed').length;
+            document.getElementById('kpiBankBalance').innerText = `Rs. ${totalAssets.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+
+            const allowedBrandsGrid = window.state.brands.filter(b => isBrandAllowed(b.name));
+            document.getElementById('dashboardBrandsGrid').innerHTML = allowedBrandsGrid.map(b => {
+                const bRev = window.state.sales.filter(s => s.brand === b.name).reduce((sum, s) => sum + s.amount, 0);
+                return `<div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                    <div class="flex items-center justify-between"><span class="font-bold text-xs text-slate-900 dark:text-white">${b.name}</span><span class="text-[10px] text-indigo-500 font-semibold">Active</span></div>
+                    <p class="text-[11px] text-slate-500 mt-1 truncate">${b.subtitle}</p>
+                    <div class="mt-3 flex justify-between text-xs"><span class="text-slate-400">Revenue:</span><strong class="text-slate-900 dark:text-white">Rs. ${bRev.toLocaleString('en-US')}</strong></div>
+                </div>`;
+            }).join('');
+
+            document.getElementById('dashboardTasksTableBody').innerHTML = ft.slice(0, 5).map(t => 
+                `<tr>
+                    <td class="py-2.5" data-label="Task"><span class="font-bold text-slate-900 dark:text-white">${t.title}</span> <span class="text-[10px] text-slate-500 block">${t.brand}</span></td>
+                    <td class="py-2.5 text-right" data-label="Status"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-600">${t.status}</span></td>
+                </tr>`
+            ).join('') || `<tr><td colspan="2" class="py-4 text-center text-slate-400">No tasks.</td></tr>`;
+        }
+
+        function renderBrandsOverview() {
+            const allowedBrandsGrid = window.state.brands.filter(b => isBrandAllowed(b.name));
+            document.getElementById('brandsFullGrid').innerHTML = allowedBrandsGrid.map(b => {
+                const bRev = window.state.sales.filter(s => s.brand === b.name).reduce((sum, s) => sum + s.amount, 0);
+                return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900 dark:text-white">${b.name}</h3>
+                        <p class="text-xs font-medium text-indigo-500 mt-1">${b.subtitle}</p>
+                        <p class="text-xs text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">${b.desc}</p>
+                    </div>
+                    <div class="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                        <span class="text-slate-500">Revenue: <strong class="text-slate-900 dark:text-white">Rs. ${bRev.toLocaleString('en-US')}</strong></span>
+                        <button onclick="filterByBrand('${b.name}'); switchTab('tasks');" class="px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 font-semibold">View Tasks</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function renderTasksTable() {
+            const sq = document.getElementById('taskSearchInput').value.toLowerCase();
+            const sf = document.getElementById('taskStatusFilter').value;
+            let filtered = window.state.tasks.filter(t => 
+                isBrandAllowed(t.brand) &&
+                (window.state.currentBrandFilter === 'ALL' || t.brand === window.state.currentBrandFilter) && 
+                (sf === 'ALL' || t.status === sf) && 
+                (t.title.toLowerCase().includes(sq) || t.client.toLowerCase().includes(sq))
+            );
+            
+            document.getElementById('tasksTableBody').innerHTML = filtered.map(t => {
+                const canEdit = window.state.currentUser.id === t.creatorId || isBrandAllowed('All Brands');
+                const fee = parseFloat(t.fee) || 0;
+                const paid = parseFloat(t.amountPaid) || 0;
+                const progress = fee > 0 ? (paid / fee) * 100 : 0;
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td class="py-3 px-4" data-label="Task ID">
+                            <span class="font-bold text-slate-900 dark:text-white block">${t.title}</span>
+                            <span class="text-[10px] text-slate-400 font-mono">${t.id} - ${t.deadline}</span>
+                        </td>
+                        <td class="py-3 px-4 font-medium text-indigo-600 hidden md:table-cell" data-label="Brand">${t.brand}</td>
+                        <td class="py-3 px-4 text-slate-700 dark:text-slate-300" data-label="Client">${t.client}</td>
+                        <td class="py-3 px-4" data-label="Financials">
+                            <div class="text-[10px] text-slate-500 mb-1 flex justify-between">
+                                <span>Paid: <span class="text-emerald-600 font-bold">Rs. ${paid.toLocaleString()}</span></span>
+                                <span>Total: Rs. ${fee.toLocaleString()}</span>
+                            </div>
+                            <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5"><div class="bg-emerald-500 h-1.5 rounded-full" style="width: ${Math.min(progress, 100)}%"></div></div>
+                        </td>
+                        <td class="py-3 px-4" data-label="Status">
+                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-600 mb-1 inline-block">${t.status}</span>
+                            <span class="text-[9px] text-slate-400 block">By: ${t.creatorName || 'Admin'}</span>
+                        </td>
+                        <td class="py-3 px-4 text-right" data-label="Actions">
+                            ${canEdit ? `<button onclick="openEditTaskModal('${t.id}')" class="px-2 py-1 bg-indigo-500/10 text-indigo-600 rounded mr-1"><i class="fa-solid fa-pen"></i></button>
+                                         <button onclick="deleteTask('${t.id}')" class="px-2 py-1 bg-rose-500/10 text-rose-600 rounded"><i class="fa-solid fa-trash"></i></button>` : 
+                                        `<span class="text-[9px] text-slate-400 italic">Creator Only</span>`}
+                        </td>
+                    </tr>`;
+            }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">No tasks found.</td></tr>`;
+        }
+
+        function renderSalesTable() {
+            const allowedSales = window.state.sales.filter(s => isBrandAllowed(s.brand));
+            const f = window.state.currentBrandFilter === 'ALL' ? allowedSales : allowedSales.filter(s => s.brand === window.state.currentBrandFilter);
+            document.getElementById('salesTableBody').innerHTML = f.map(s => {
+                const assetName = window.state.ledgers.find(l => l.code === s.account)?.name || s.account;
+                const incomeName = window.state.ledgers.find(l => l.code === s.ledgerCode)?.name || s.ledgerCode;
+                return `<tr>
+                    <td class="py-3 px-4 font-mono font-semibold" data-label="Ref">${s.id}</td>
+                    <td class="py-3 px-4" data-label="Client">${s.client} <span class="block text-[9px] text-indigo-500">${s.brand}</span></td>
+                    <td class="py-3 px-4 text-[10px]" data-label="Task Link">${s.taskId || 'None'}</td>
+                    <td class="py-3 px-4 text-[10px]" data-label="Ledgers">
+                        <span class="block"><span class="font-bold text-emerald-600">DR</span> Asset: ${assetName}</span>
+                        <span class="block"><span class="font-bold text-slate-500">CR</span> Income: ${incomeName}</span>
+                        <span class="block text-[9px] text-slate-400 mt-1">By: ${s.creatorName || 'System'}</span>
+                    </td>
+                    <td class="py-3 px-4 font-bold text-emerald-600" data-label="Amount">+ Rs. ${s.amount.toLocaleString()} <span class="block text-[9px] text-slate-400">${s.method || 'Bank Transfer'}</span></td>
+                    <td class="py-3 px-4 text-right" data-label="Action">
+                        <button onclick="printVoucher('sale', '${s.id}')" class="px-2 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded mr-1" title="Print Invoice"><i class="fa-solid fa-print"></i></button>
+                        <button onclick="openEditSaleModal('${s.id}')" class="px-2 py-1 bg-indigo-500/10 text-indigo-600 rounded mr-1" title="Edit"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deleteSale('${s.id}')" class="px-2 py-1 bg-rose-500/10 text-rose-600 rounded" title="Delete"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">No sales recorded.</td></tr>`;
+        }
+
+        function renderExpensesTable() {
+            const allowedExpenses = window.state.expenses.filter(e => isBrandAllowed(e.brand));
+            const f = window.state.currentBrandFilter === 'ALL' ? allowedExpenses : allowedExpenses.filter(e => e.brand === window.state.currentBrandFilter);
+            document.getElementById('expensesTableBody').innerHTML = f.map(e => {
+                const assetName = window.state.ledgers.find(l => l.code === e.account)?.name || e.account;
+                const expenseName = window.state.ledgers.find(l => l.code === e.ledgerCode)?.name || e.ledgerCode;
+                return `<tr>
+                    <td class="py-3 px-4 font-semibold" data-label="Title">${e.title} <span class="block text-[9px] text-indigo-500">${e.brand}</span></td>
+                    <td class="py-3 px-4 text-[10px]" data-label="Category">${e.category}</td>
+                    <td class="py-3 px-4 text-[10px]" data-label="Ledgers">
+                        <span class="block"><span class="font-bold text-rose-600">DR</span> Exp: ${expenseName}</span>
+                        <span class="block"><span class="font-bold text-slate-500">CR</span> Asset: ${assetName}</span>
+                        <span class="block text-[9px] text-slate-400 mt-1">By: ${e.creatorName || 'System'}</span>
+                    </td>
+                    <td class="py-3 px-4 font-bold text-rose-600" data-label="Amount">- Rs. ${e.amount.toLocaleString()} <span class="block text-[9px] text-slate-400">${e.method || 'Bank Transfer'}</span></td>
+                    <td class="py-3 px-4 text-right" data-label="Action">
+                        <button onclick="printVoucher('expense', '${e.id}')" class="px-2 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded mr-1" title="Print Voucher"><i class="fa-solid fa-print"></i></button>
+                        <button onclick="openEditExpenseModal('${e.id}')" class="px-2 py-1 bg-indigo-500/10 text-indigo-600 rounded mr-1" title="Edit"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deleteExpense('${e.id}')" class="px-2 py-1 bg-rose-500/10 text-rose-600 rounded" title="Delete"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            }).join('') || `<tr><td colspan="5" class="py-6 text-center text-slate-400">No expenses recorded.</td></tr>`;
+        }
+
+        function renderJournalsTable() {
+            const allowedJ = window.state.journals.filter(j => isBrandAllowed(j.brand));
+            const f = window.state.currentBrandFilter === 'ALL' ? allowedJ : allowedJ.filter(j => j.brand === window.state.currentBrandFilter);
+            document.getElementById('journalsTableBody').innerHTML = f.map(j => {
+                const drName = window.state.ledgers.find(l => l.code === j.drLedger)?.name || j.drLedger;
+                const crName = window.state.ledgers.find(l => l.code === j.crLedger)?.name || j.crLedger;
+                return `<tr>
+                    <td class="py-3 px-4 font-mono font-semibold" data-label="Ref">${j.id} <span class="block text-[9px] text-slate-400">${j.date}</span></td>
+                    <td class="py-3 px-4" data-label="Desc">${j.description} <span class="block text-[9px] text-indigo-500">${j.brand}</span></td>
+                    <td class="py-3 px-4 text-[10px]" data-label="DR Ledger"><span class="font-bold text-slate-600 dark:text-slate-300">${drName}</span></td>
+                    <td class="py-3 px-4 text-[10px]" data-label="CR Ledger"><span class="font-bold text-slate-600 dark:text-slate-300">${crName}</span></td>
+                    <td class="py-3 px-4 font-bold text-slate-900 dark:text-white text-right" data-label="Amount">Rs. ${j.amount.toLocaleString()} <span class="block text-[9px] text-slate-400 font-normal">By: ${j.creatorName}</span></td>
+                </tr>`;
+            }).join('') || `<tr><td colspan="5" class="py-6 text-center text-slate-400">No journals recorded.</td></tr>`;
+        }
+
+        function renderBankAccounts() {
+            // Assets Grid
+            const assetLedgers = window.state.ledgers.filter(l => l.category === 'Asset');
+            document.getElementById('bankAccountsGrid').innerHTML = assetLedgers.map(b => 
+                `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between mb-3"><div class="w-10 h-10 rounded-xl bg-cyan-500/10 text-cyan-600 flex items-center justify-center"><i class="fa-solid fa-building-columns"></i></div><span class="text-[10px] font-mono text-slate-400">Code: ${b.code}</span></div>
+                        <h3 class="font-bold text-xs text-slate-900 dark:text-white">${b.name}</h3>
+                        <h4 class="text-lg font-extrabold text-slate-900 dark:text-white mt-1">Rs. ${b.balance.toLocaleString('en-US', {minimumFractionDigits: 2})}</h4>
+                        ${b.parentCode ? `<span class="text-[9px] text-slate-500 font-semibold block mt-1">Sub-Account of ${b.parentCode}</span>` : `<span class="text-[9px] text-emerald-500 font-bold block mt-1">Main Account</span>`}
+                    </div>
+                </div>`
+            ).join('');
+
+            // Liabilities Grid
+            const liabilityLedgers = window.state.ledgers.filter(l => l.category === 'Liability');
+            document.getElementById('liabilitiesGrid').innerHTML = liabilityLedgers.map(b => 
+                `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between mb-3"><div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-hand-holding-dollar"></i></div><span class="text-[10px] font-mono text-slate-400">Code: ${b.code}</span></div>
+                        <h3 class="font-bold text-xs text-slate-900 dark:text-white">${b.name}</h3>
+                        <h4 class="text-lg font-extrabold text-slate-900 dark:text-white mt-1">Rs. ${b.balance.toLocaleString('en-US', {minimumFractionDigits: 2})}</h4>
+                        ${b.parentCode ? `<span class="text-[9px] text-slate-500 font-semibold block mt-1">Sub-Account of ${b.parentCode}</span>` : `<span class="text-[9px] text-rose-500 font-bold block mt-1">Main Account</span>`}
+                    </div>
+                </div>`
+            ).join('') || `<div class="col-span-full text-slate-500 text-xs">No liability accounts found.</div>`;
+        }
+
+        function renderLedgersTable() {
+            let html = '';
+            window.state.ledgers.filter(l => !l.parentCode).forEach(main => {
+                const subs = window.state.ledgers.filter(l => l.parentCode === main.code);
+                html += `
+                    <tr class="bg-slate-50/50 dark:bg-slate-900/50">
+                        <td class="py-3 px-4 font-mono font-bold text-indigo-600" data-label="Code">${main.code} - ${main.name} <span class="text-[9px] block text-slate-400">${main.brand}</span></td>
+                        <td class="py-3 px-4" data-label="Category"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700">${main.category}</span></td>
+                        <td class="py-3 px-4 font-bold text-slate-900 dark:text-white" data-label="Balance">Rs. ${main.balance.toLocaleString()}</td>
+                        <td class="py-3 px-4 text-right" data-label="Actions">
+                            <button onclick="openEditLedgerModal('${main.code}')" class="px-2 py-1 bg-indigo-500/10 text-indigo-600 rounded mr-1 text-[10px]"><i class="fa-solid fa-pen"></i></button>
+                            <button onclick="deleteLedger('${main.code}')" class="px-2 py-1 bg-rose-500/10 text-rose-600 rounded text-[10px]"><i class="fa-solid fa-trash"></i></button>
+                        </td>
+                    </tr>`;
+                subs.forEach(sub => {
+                    html += `<tr>
+                        <td class="py-2 px-4 pl-8 font-mono text-xs text-indigo-400" data-label="Code">↳ ${sub.code} - ${sub.name}</td>
+                        <td class="py-2 px-4" data-label="Category"><span class="px-2 py-0.5 rounded text-[9px] bg-slate-100 dark:bg-slate-800">${sub.category}</span></td>
+                        <td class="py-2 px-4 text-slate-700 dark:text-slate-300" data-label="Balance">Rs. ${sub.balance.toLocaleString()}</td>
+                        <td class="py-2 px-4 text-right" data-label="Actions"><button onclick="deleteLedger('${sub.code}')" class="text-rose-500 text-[10px]"><i class="fa-solid fa-trash"></i></button></td>
+                    </tr>`;
+                });
+            });
+            document.getElementById('ledgersTableBody').innerHTML = html || `<tr><td colspan="4" class="py-6 text-center text-slate-400">No ledgers.</td></tr>`;
+        }
+
+        function renderHistoryTable() {
+            document.getElementById('historyTableBody').innerHTML = window.state.auditHistory.map(h => `
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td class="py-3 px-4 font-mono text-[10px]" data-label="ID">${h.id} <span class="block text-slate-400">${h.timestamp}</span></td>
+                    <td class="py-3 px-4" data-label="Action"><span class="font-bold text-indigo-600">${h.action}</span> <span class="block text-[10px] text-slate-500">${h.details}</span></td>
+                    <td class="py-3 px-4" data-label="Brand">${h.brand}</td>
+                    <td class="py-3 px-4 text-right font-semibold" data-label="User">${h.userName}</td>
+                </tr>
+            `).join('') || `<tr><td colspan="4" class="py-6 text-center text-slate-400">No activity logs recorded.</td></tr>`;
+        }
+
+        function renderBankReconciliation() {
+            const sel = document.getElementById('reconAccountSelector');
+            // Filter Bank Accounts specifically for sub accounts of Cash & Equivalents (1000) or explicit Assets.
+            const bankLedgers = window.state.ledgers.filter(l => l.category === 'Asset' && (l.parentCode === '1000' || l.code === '1000'));
+            
+            if (sel && sel.children.length === 0) sel.innerHTML = bankLedgers.map(b => `<option value="${b.code}">${b.code} - ${b.name}</option>`).join('');
+            
+            const accCode = sel ? sel.value : bankLedgers[0]?.code;
+            if (!accCode) {
+                document.getElementById('reconContentContainer').innerHTML = `<div class="col-span-full text-slate-500 text-sm">No valid Cash/Bank ledgers found for reconciliation.</div>`;
+                return;
+            }
+            
+            const assetAcc = bankLedgers.find(b => b.code === accCode);
+            if (!assetAcc) return;
+
+            const aSales = window.state.sales.filter(s => s.account === accCode && s.reconciled !== 2);
+            const aExp = window.state.expenses.filter(e => e.account === accCode && e.reconciled !== 2);
+
+            let allAccSales = window.state.sales.filter(s => s.account === accCode).reduce((a, b) => a + b.amount, 0);
+            let allAccExp = window.state.expenses.filter(e => e.account === accCode).reduce((a, b) => a + b.amount, 0);
+            
+            // Revert back dynamic accumulations to get true baseline
+            let trueInitial = assetAcc.balance - allAccSales + allAccExp; 
+            
+            let clearedSales = window.state.sales.filter(s => s.account === accCode && (s.reconciled === 1 || s.reconciled === 2)).reduce((a, b) => a + b.amount, 0);
+            let clearedExps = window.state.expenses.filter(e => e.account === accCode && (e.reconciled === 1 || e.reconciled === 2)).reduce((a, b) => a + b.amount, 0);
+            let clearedBalance = trueInitial + clearedSales - clearedExps;
+
+            const statementBalInput = document.getElementById('statementBalanceInput') ? document.getElementById('statementBalanceInput').value : clearedBalance;
+            const statementBal = parseFloat(statementBalInput) || 0;
+            const variance = statementBal - clearedBalance;
+            const canReconcile = (variance === 0) && (document.getElementById('statementBalanceInput') !== null);
+
+            document.getElementById('reconContentContainer').innerHTML = `
+                <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+                    <h3 class="font-bold text-sm"><i class="fa-solid fa-building-columns text-indigo-500 mr-2"></i>Statement Summary</h3>
+                    <div class="space-y-3 text-xs">
+                        <div class="py-2 border-b border-slate-100 dark:border-slate-800">
+                            <label class="block text-slate-500 mb-1">Statement Ending Balance</label>
+                            <input type="number" step="0.01" id="statementBalanceInput" value="${statementBalInput}" oninput="renderBankReconciliation()" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none">
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800"><span class="text-slate-500">Cleared Balance:</span><span class="font-bold text-slate-900 dark:text-white">Rs. ${clearedBalance.toLocaleString()}</span></div>
+                        <div class="flex justify-between py-2 font-bold text-sm"><span class="text-slate-500">Difference:</span><span class="${variance === 0 ? 'text-emerald-500' : 'text-rose-500'}">Rs. ${variance.toLocaleString()}</span></div>
+                        <button onclick="finishReconciliation('${accCode}', ${statementBal}, ${clearedBalance})" class="w-full mt-2 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all ${canReconcile ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-400 cursor-not-allowed opacity-50'}" ${!canReconcile ? 'disabled' : ''}>
+                            <i class="fa-solid fa-check-double mr-2"></i>Finish Reconciliation
+                        </button>
+                    </div>
+                </div>
+                <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+                    <h3 class="font-bold text-sm"><i class="fa-solid fa-list-check text-cyan-500 mr-2"></i>Tick Transactions to Clear</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs mobile-table-card">
+                            <thead class="text-slate-400 border-b border-slate-100 dark:border-slate-800 hidden sm:table-header-group">
+                                <tr><th class="pb-2 w-10">Tick</th><th class="pb-2">Date / Ref</th><th class="pb-2">Type</th><th class="pb-2 text-right">Amount</th></tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                ${aSales.map(s => `<tr class="${s.reconciled === 1 ? 'bg-emerald-50/50' : ''}"><td class="py-2.5"><input type="checkbox" ${s.reconciled === 1 ? 'checked' : ''} onchange="toggleReconcile('sales', '${s.id}', this.checked)" class="w-4 h-4 cursor-pointer accent-emerald-600"></td><td class="py-2.5"><span class="font-mono">${s.id}</span><span class="block text-[9px] text-slate-400">${s.date}</span></td><td class="py-2.5 text-emerald-600 font-semibold">Deposit</td><td class="py-2.5 font-bold text-emerald-600 text-right">+ Rs. ${s.amount.toLocaleString()}</td></tr>`).join('')}
+                                ${aExp.map(e => `<tr class="${e.reconciled === 1 ? 'bg-rose-50/50' : ''}"><td class="py-2.5"><input type="checkbox" ${e.reconciled === 1 ? 'checked' : ''} onchange="toggleReconcile('expenses', '${e.id}', this.checked)" class="w-4 h-4 cursor-pointer accent-rose-600"></td><td class="py-2.5"><span class="font-mono">${e.id}</span><span class="block text-[9px] text-slate-400">${e.date}</span></td><td class="py-2.5 text-rose-600 font-semibold">Withdrawal</td><td class="py-2.5 font-bold text-rose-600 text-right">- Rs. ${e.amount.toLocaleString()}</td></tr>`).join('')}
+                                ${aSales.length===0 && aExp.length===0 ? '<tr><td colspan="4" class="py-4 text-center text-slate-400">No uncleared transactions found.</td></tr>' : ''}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>`;
+        }
+
+        async function toggleReconcile(table, id, isChecked) {
+            const status = isChecked ? 1 : 0;
+            const item = window.state[table].find(x => x.id === id);
+            if(item) item.reconciled = status;
+            renderBankReconciliation();
+            try { await tursoExecute(`UPDATE ${table} SET reconciled = ? WHERE id = ?`, [status, id]); } catch (e) {}
+        }
+
+        async function finishReconciliation(account, statementBal, clearedBal) {
+            if(statementBal !== clearedBal) return showNotification("Difference must be 0 to reconcile.", "error");
+            const aSales = window.state.sales.filter(s => s.account === account && s.reconciled === 1);
+            const aExp = window.state.expenses.filter(e => e.account === account && e.reconciled === 1);
+            aSales.forEach(s => s.reconciled = 2);
+            aExp.forEach(e => e.reconciled = 2);
+            
+            const repId = `REC-${Math.floor(1000+Math.random()*9000)}`;
+            const rep = { id: repId, account: account, date: new Date().toISOString().split('T')[0], statementBalance: statementBal, clearedBalance: clearedBal };
+            window.state.reconciliationReports.push(rep);
+            logAudit("Reconciliation", account, `Reconciled Asset Ledger ${account} for Rs. ${statementBal.toLocaleString()}`);
+            renderBankReconciliation();
+            showNotification("Reconciliation Complete!");
+        }
+
+        function loadReport(type) {
+            window.state.currentReportParams.type = type;
+            ['pnl', 'coa', 'recon', 'tasks'].forEach(t => {
+                const btn = document.getElementById(`btnRep-${t}`);
+                if(btn) {
+                    btn.classList.remove('bg-indigo-50', 'dark:bg-indigo-900/30', 'text-indigo-700', 'dark:text-indigo-300');
+                    btn.classList.add('text-slate-600', 'dark:text-slate-400');
+                }
+            });
+            const activeBtn = document.getElementById(`btnRep-${type}`);
+            if(activeBtn) {
+                activeBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+                activeBtn.classList.add('bg-indigo-50', 'dark:bg-indigo-900/30', 'text-indigo-700', 'dark:text-indigo-300');
+            }
+            renderCurrentReport();
+        }
+
+        function renderCurrentReport() {
+            const type = window.state.currentReportParams.type;
+            const b = document.getElementById('reportBrandSelector').value;
+            const content = document.getElementById('reportViewerContent');
+            const dynFilters = document.getElementById('dynamicReportFilters');
+            let html = '';
+            dynFilters.innerHTML = ''; 
+
+            if(type === 'pnl') {
+                const allowedSales = window.state.sales.filter(s => isBrandAllowed(s.brand));
+                const allowedExpenses = window.state.expenses.filter(e => isBrandAllowed(e.brand));
+                const fs = b === 'ALL' ? allowedSales : allowedSales.filter(s => s.brand === b);
+                const fe = b === 'ALL' ? allowedExpenses : allowedExpenses.filter(e => e.brand === b);
+                const tr = fs.reduce((s, c) => s + c.amount, 0);
+                const te = fe.reduce((s, c) => s + c.amount, 0);
+                const np = tr - te;
+
+                let catHtml = '';
+                const cats = {};
+                fe.forEach(e => cats[e.category] = (cats[e.category] || 0) + e.amount);
+                for(let [c, a] of Object.entries(cats)) catHtml += `<div class="flex justify-between py-2 text-xs border-b border-slate-50"><span class="text-slate-600 pl-4">• ${c}</span><span class="font-semibold">Rs. ${a.toLocaleString()}</span></div>`;
+
+                html = `
+                    <div class="text-center mb-6 border-b border-slate-200 pb-6">
+                        <h3 class="text-xl font-extrabold">360MANAGEMENT (PVT) LTD</h3>
+                        <p class="text-sm font-semibold text-slate-500 mt-1">Profit & Loss Statement</p>
+                        <p class="text-xs text-slate-400 mt-1">Brand: ${b} | Date: ${new Date().toLocaleDateString()}</p>
+                    </div>
+                    <div class="max-w-2xl mx-auto space-y-6">
+                        <div>
+                            <h4 class="text-sm font-bold uppercase border-b-2 pb-2 mb-2">Ordinary Income</h4>
+                            <div class="flex justify-between py-2 text-xs"><span class="pl-4">• Gross Sales</span><span class="font-semibold text-emerald-600">Rs. ${tr.toLocaleString()}</span></div>
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold uppercase border-b-2 pb-2 mb-2">Expenses</h4>
+                            ${catHtml || '<p class="text-xs text-slate-400 pl-4">No recorded expenses.</p>'}
+                        </div>
+                        <div class="pt-4 flex justify-between items-center bg-slate-50 dark:bg-slate-800 p-4 border-t-4 border-slate-800">
+                            <span class="font-bold text-sm uppercase">Net Ordinary Income</span>
+                            <span class="text-lg font-bold ${np >= 0 ? 'text-emerald-600' : 'text-rose-600'}">Rs. ${np.toLocaleString()}</span>
+                        </div>
+                    </div>`;
+            } else if (type === 'coa') {
+                html = `
+                    <div class="text-center mb-6 border-b pb-6"><h3 class="text-xl font-extrabold">Chart of Accounts</h3></div>
+                    <table class="w-full text-left text-xs" id="exportTargetTable">
+                        <thead class="border-b-2"><tr><th class="pb-2">Code & Name</th><th class="pb-2">Category</th><th class="pb-2 text-right">Balance</th></tr></thead>
+                        <tbody class="divide-y">
+                            ${window.state.ledgers.map(m => `<tr><td class="py-2 font-bold">${m.code} - ${m.name}</td><td>${m.category}</td><td class="text-right font-bold">Rs. ${m.balance.toLocaleString()}</td></tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            } else if (type === 'recon') {
+                html = `<div class="text-center py-10 font-bold">Reconciliation Module Active. Check specific statements in the Reconciliation Tab.</div>`;
+            } else if (type === 'tasks') {
+                const allowedTasks = window.state.tasks.filter(t => isBrandAllowed(t.brand));
+                html = `
+                    <div class="text-center mb-6 border-b pb-6"><h3 class="text-xl font-extrabold">Task Financials Summary</h3></div>
+                    <table class="w-full text-left text-xs" id="exportTargetTable">
+                        <thead class="border-b-2"><tr><th>Task</th><th>Status</th><th class="text-right">Total Fee</th><th class="text-right">Paid</th><th class="text-right">Balance Due</th></tr></thead>
+                        <tbody class="divide-y">
+                            ${allowedTasks.map(t => {
+                                const fee = parseFloat(t.fee)||0, paid = parseFloat(t.amountPaid)||0, due = fee - paid;
+                                return `<tr><td class="py-3 font-semibold">${t.title}</td><td>${t.status}</td><td class="text-right">Rs. ${fee.toLocaleString()}</td><td class="text-right text-emerald-600">Rs. ${paid.toLocaleString()}</td><td class="text-right font-bold ${due>0?'text-rose-500':''}">Rs. ${due.toLocaleString()}</td></tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>`;
+            }
+            content.innerHTML = html;
+        }
+
+        function exportCurrentReportCSV() { exportTableToCSV('exportTargetTable', '360_Report'); }
+
+        function renderUsersTable() {
+            document.getElementById('usersTableBody').innerHTML = window.state.users.map(u => `
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td class="py-3 px-4"><span class="font-bold block">${u.name}</span><span class="text-[10px] text-slate-500">${u.email}</span></td>
+                    <td class="py-3 px-4"><span class="text-[10px] bg-indigo-500/10 text-indigo-600 px-2 py-0.5 rounded font-semibold">${u.brand}</span></td>
+                    <td class="py-3 px-4 text-right">
+                        <button onclick="openEditUserModal('${u.id}')" class="px-2 py-1 bg-indigo-500/10 text-indigo-600 rounded mr-1"><i class="fa-solid fa-pen"></i></button>
+                        ${u.id !== window.state.currentUser?.id ? `<button onclick="deleteUser('${u.id}')" class="px-2 py-1 bg-rose-500/10 text-rose-600 rounded"><i class="fa-solid fa-trash"></i></button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function openUserModal() {
+            document.getElementById('userId').value = '';
+            document.getElementById('userName').value = '';
+            document.getElementById('userEmail').value = '';
+            document.getElementById('userPassword').value = '';
+            document.getElementById('userModalTitle').innerText = 'Add New User';
+            document.getElementById('brandCbAll').checked = false;
+            document.querySelectorAll('.specific-brand-cb').forEach(cb => { cb.checked = false; cb.disabled = false; });
+            document.querySelectorAll('.perm-cb').forEach(cb => cb.checked = true);
+            openModal('userModal');
+        }
+
+        function openEditUserModal(id) {
+            const u = window.state.users.find(x => x.id === id);
+            if(!u) return;
+            document.getElementById('userId').value = u.id;
+            document.getElementById('userName').value = u.name;
+            document.getElementById('userEmail').value = u.email;
+            document.getElementById('userPassword').value = u.password;
+            document.getElementById('userModalTitle').innerText = 'Edit User Permissions';
+            
+            const allCb = document.getElementById('brandCbAll');
+            const specCbs = document.querySelectorAll('.specific-brand-cb');
+            if (u.brand.includes('All Brands')) {
+                allCb.checked = true;
+                specCbs.forEach(cb => { cb.checked = false; cb.disabled = true; });
+            } else {
+                allCb.checked = false;
+                const allowed = u.brand.split(',');
+                specCbs.forEach(cb => { cb.disabled = false; cb.checked = allowed.includes(cb.value); });
+            }
+
+            const perms = u.permissions ? u.permissions.split(',') : [];
+            document.querySelectorAll('.perm-cb').forEach(cb => cb.checked = perms.includes(cb.value));
+            openModal('userModal');
+        }
+
+        async function handleUserSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('userId').value;
+            const n = document.getElementById('userName').value, em = document.getElementById('userEmail').value;
+            const p = document.getElementById('userPassword').value;
+            
+            let b = 'All Brands';
+            if (!document.getElementById('brandCbAll').checked) {
+                const checkedSpecific = Array.from(document.querySelectorAll('.specific-brand-cb:checked')).map(cb => cb.value);
+                if (checkedSpecific.length === 0) return showNotification("Tick at least one brand.", "error");
+                b = checkedSpecific.join(',');
+            }
+
+            const perms = Array.from(document.querySelectorAll('.perm-cb:checked')).map(cb => cb.value).join(',');
+
+            if (id) {
+                const u = window.state.users.find(x => x.id === id);
+                if(u) { u.name=n; u.email=em; u.brand=b; u.password=p; u.permissions=perms; }
+                try { await tursoExecute("UPDATE users SET name=?, email=?, brand=?, password=?, permissions=? WHERE id=?", [n, em, b, p, perms, id]); } catch(e){}
+                logAudit("Update User", "Admin", `Updated permissions/details for ${n}`);
+            } else {
+                const newU = { id: `USR-${Math.floor(100+Math.random()*900)}`, name:n, email:em, brand:b, status:'Active', password:p, permissions:perms };
+                window.state.users.push(newU);
+                try{ await tursoExecute("INSERT INTO users (id, name, email, brand, status, password, permissions) VALUES (?,?,?,?,?,?,?)", [newU.id, newU.name, newU.email, newU.brand, newU.status, newU.password, newU.permissions]); }catch(e){}
+                logAudit("Create User", "Admin", `Created new user ${n}`);
+            }
+            closeModal('userModal'); refreshAllViews(); showNotification("User saved successfully.");
+        }
+
+        async function deleteUser(id) {
+            if(confirm("Delete user?")) {
+                window.state.users = window.state.users.filter(x => x.id !== id);
+                refreshAllViews();
+                try{ await tursoExecute("DELETE FROM users WHERE id=?", [id]); }catch(e){}
+                logAudit("Delete User", "Admin", `Deleted user ID ${id}`);
+            }
+        }
+
+        async function handleTaskSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('taskId').value;
+            const b = document.getElementById('taskBrand').value, t = document.getElementById('taskTitle').value;
+            const c = document.getElementById('taskClient').value, d = document.getElementById('taskDeadline').value;
+            const s = document.getElementById('taskStatus').value, f = parseFloat(document.getElementById('taskFee').value) || 0;
+            const creatorName = window.state.currentUser.name;
+
+            if (id) {
+                const tk = window.state.tasks.find(x => x.id === id);
+                if(tk) { tk.brand=b; tk.title=t; tk.client=c; tk.deadline=d; tk.status=s; tk.fee=f; }
+                logAudit("Update Task", b, `Updated task ${t}`);
+            } else {
+                const n = { id: `TSK-${Math.floor(100+Math.random()*900)}`, brand:b, title:t, client:c, status:s, creatorId:window.state.currentUser.id, creatorName, deadline:d, fee:f, amountPaid:0 };
+                window.state.tasks.unshift(n);
+                logAudit("Create Task", b, `Created task ${t} for ${c}`);
+                try{ await tursoExecute("INSERT INTO tasks (id, brand, title, client, status, creatorId, creatorName, deadline, fee, amountPaid) VALUES (?,?,?,?,?,?,?,?,?,?)", Object.values(n)); }catch(e){}
+            }
+            closeModal('taskModal'); refreshAllViews(); showNotification("Task saved.");
+        }
+
+        function openTaskModal() {
+            document.getElementById('taskForm').reset();
+            document.getElementById('taskId').value = '';
+            document.getElementById('taskModalTitle').innerText = 'Create Task';
+            openModal('taskModal');
+        }
+
+        function openEditTaskModal(id) {
+            const tk = window.state.tasks.find(x => x.id === id);
+            if(!tk) return;
+            document.getElementById('taskId').value = tk.id;
+            document.getElementById('taskBrand').value = tk.brand;
+            document.getElementById('taskTitle').value = tk.title;
+            document.getElementById('taskClient').value = tk.client;
+            document.getElementById('taskDeadline').value = tk.deadline;
+            document.getElementById('taskStatus').value = tk.status;
+            document.getElementById('taskFee').value = tk.fee;
+            openModal('taskModal');
+        }
+
+        async function handleSaleSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('saleId').value;
+            const brand = document.getElementById('saleBrand').value, client = document.getElementById('saleClient').value;
+            const amount = parseFloat(document.getElementById('saleAmount').value);
+            const method = document.getElementById('saleMethod').value;
+            const account = document.getElementById('saleAccount').value; 
+            const taskId = document.getElementById('saleTaskLink').value, ledgerCode = document.getElementById('saleLedger').value; 
+            const creatorName = window.state.currentUser.name;
+
+            if (id) {
+                const s = window.state.sales.find(x => x.id === id);
+                if (s) {
+                    const oldAssetLd = window.state.ledgers.find(x => x.code === s.account); if(oldAssetLd) oldAssetLd.balance -= s.amount;
+                    const oldIncomeLd = window.state.ledgers.find(x => x.code === s.ledgerCode); if(oldIncomeLd) oldIncomeLd.balance -= s.amount;
+                    const oldTk = window.state.tasks.find(x => x.id === s.taskId); if(oldTk) oldTk.amountPaid -= s.amount;
+                    
+                    s.brand = brand; s.client = client; s.amount = amount; s.account = account; s.method = method;
+                    s.taskId = taskId; s.ledgerCode = ledgerCode;
+
+                    const newAssetLd = window.state.ledgers.find(x => x.code === account); if(newAssetLd) newAssetLd.balance += amount;
+                    const newIncomeLd = window.state.ledgers.find(x => x.code === ledgerCode); if(newIncomeLd) newIncomeLd.balance += amount;
+                    const newTk = window.state.tasks.find(x => x.id === taskId); if(newTk) newTk.amountPaid = (parseFloat(newTk.amountPaid)||0) + amount;
+
+                    logAudit("Update Sale", brand, `Updated sale ${id} for ${client}`);
+                    try {
+                        await tursoExecute("UPDATE sales SET brand=?, client=?, amount=?, account=?, method=?, taskId=?, ledgerCode=? WHERE id=?", [brand, client, amount, account, method, taskId, ledgerCode, id]);
+                        if(oldAssetLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [oldAssetLd.balance, oldAssetLd.code]);
+                        if(newAssetLd && oldAssetLd?.code !== newAssetLd?.code) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [newAssetLd.balance, newAssetLd.code]);
+                        if(oldIncomeLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [oldIncomeLd.balance, oldIncomeLd.code]);
+                        if(newIncomeLd && oldIncomeLd?.code !== newIncomeLd?.code) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [newIncomeLd.balance, newIncomeLd.code]);
+                        if(oldTk) await tursoExecute("UPDATE tasks SET amountPaid=? WHERE id=?", [oldTk.amountPaid, oldTk.id]);
+                        if(newTk && oldTk?.id !== newTk?.id) await tursoExecute("UPDATE tasks SET amountPaid=? WHERE id=?", [newTk.amountPaid, newTk.id]);
+                    } catch(e){}
+                }
+            } else {
+                const n = { id:`INV-${Math.floor(1000+Math.random()*9000)}`, brand, client, amount, account, method, taskId, ledgerCode, date: new Date().toISOString().split('T')[0], reconciled: 0, creatorName };
+                window.state.sales.unshift(n);
+                logAudit("Record Sale", brand, `Recorded sale of Rs. ${amount.toLocaleString()} for ${client}`);
+
+                const assetLd = window.state.ledgers.find(x => x.code === account); if(assetLd) assetLd.balance += amount;
+                const incomeLd = window.state.ledgers.find(x => x.code === ledgerCode); if(incomeLd) incomeLd.balance += amount;
+                const tk = window.state.tasks.find(x => x.id === taskId); if(tk) tk.amountPaid = (parseFloat(tk.amountPaid)||0) + amount;
+
+                try {
+                    await tursoExecute("INSERT INTO sales (id, brand, client, amount, account, method, taskId, ledgerCode, date, reconciled, creatorName) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [n.id, n.brand, n.client, n.amount, n.account, n.method, n.taskId, n.ledgerCode, n.date, n.reconciled, n.creatorName]);
+                    if(assetLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [assetLd.balance, assetLd.code]);
+                    if(incomeLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [incomeLd.balance, incomeLd.code]);
+                    if(tk) await tursoExecute("UPDATE tasks SET amountPaid=? WHERE id=?", [tk.amountPaid, tk.id]);
+                } catch(e){}
+            }
+            closeModal('addSaleModal'); refreshAllViews(); showNotification("Sale saved in Ledgers.");
+        }
+
+        async function handleExpenseSubmit(e) {
+            e.preventDefault();
+            const id = document.getElementById('expenseId').value;
+            const title = document.getElementById('expenseTitle').value, brand = document.getElementById('expenseBrand').value;
+            const amount = parseFloat(document.getElementById('expenseAmount').value);
+            const method = document.getElementById('expenseMethod').value;
+            const account = document.getElementById('expenseAccount').value;
+            const cat = document.getElementById('expenseCategory').value, ledgerCode = document.getElementById('expenseLedger').value;
+            const creatorName = window.state.currentUser.name;
+
+            if (id) {
+                const ex = window.state.expenses.find(x => x.id === id);
+                if (ex) {
+                    const oldAssetLd = window.state.ledgers.find(x => x.code === ex.account); if(oldAssetLd) oldAssetLd.balance += ex.amount;
+                    const oldExpLd = window.state.ledgers.find(x => x.code === ex.ledgerCode); if(oldExpLd) oldExpLd.balance -= ex.amount;
+
+                    ex.title = title; ex.brand = brand; ex.category = cat; ex.amount = amount; 
+                    ex.account = account; ex.method = method; ex.ledgerCode = ledgerCode;
+
+                    const newAssetLd = window.state.ledgers.find(x => x.code === account); if(newAssetLd) newAssetLd.balance -= amount;
+                    const newExpLd = window.state.ledgers.find(x => x.code === ledgerCode); if(newExpLd) newExpLd.balance += amount;
+
+                    logAudit("Update Expense", brand, `Updated expense double entry ${id}`);
+                    try {
+                        await tursoExecute("UPDATE expenses SET title=?, brand=?, category=?, amount=?, account=?, method=?, ledgerCode=? WHERE id=?", [title, brand, cat, amount, account, method, ledgerCode, id]);
+                        if(oldAssetLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [oldAssetLd.balance, oldAssetLd.code]);
+                        if(newAssetLd && oldAssetLd?.code !== newAssetLd?.code) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [newAssetLd.balance, newAssetLd.code]);
+                        if(oldExpLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [oldExpLd.balance, oldExpLd.code]);
+                        if(newExpLd && oldExpLd?.code !== newExpLd?.code) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [newExpLd.balance, newExpLd.code]);
+                    } catch(e){}
+                }
+            } else {
+                const n = { id:`EXP-${Math.floor(1000+Math.random()*9000)}`, title, brand, category:cat, amount, account, method, ledgerCode, date: new Date().toISOString().split('T')[0], reconciled: 0, creatorName };
+                window.state.expenses.unshift(n);
+                logAudit("Record Expense", brand, `Recorded expense ${title} for Rs. ${amount.toLocaleString()}`);
+
+                const assetLd = window.state.ledgers.find(x => x.code === account); if(assetLd) assetLd.balance -= amount;
+                const expLd = window.state.ledgers.find(x => x.code === ledgerCode); if(expLd) expLd.balance += amount;
+
+                try {
+                    await tursoExecute("INSERT INTO expenses (id, title, brand, category, amount, account, method, ledgerCode, date, reconciled, creatorName) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [n.id, n.title, n.brand, n.category, n.amount, n.account, n.method, n.ledgerCode, n.date, n.reconciled, n.creatorName]);
+                    if(assetLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [assetLd.balance, assetLd.code]);
+                    if(expLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [expLd.balance, expLd.code]);
+                } catch(e){}
+            }
+            closeModal('addExpenseModal'); refreshAllViews(); showNotification("Expense saved in Ledgers.");
+        }
+
+        async function handleJournalSubmit(e) {
+            e.preventDefault();
+            const date = document.getElementById('journalDate').value;
+            const brand = document.getElementById('journalBrand').value;
+            const description = document.getElementById('journalDesc').value;
+            const drLedger = document.getElementById('journalDrLedger').value;
+            const crLedger = document.getElementById('journalCrLedger').value;
+            const amount = parseFloat(document.getElementById('journalAmount').value);
+            const creatorName = window.state.currentUser.name;
+
+            if (drLedger === crLedger) {
+                return showNotification("Debit and Credit ledgers cannot be the same.", "error");
+            }
+
+            const id = `JRN-${Math.floor(1000+Math.random()*9000)}`;
+            const n = { id, date, brand, description, drLedger, crLedger, amount, creatorName };
+            window.state.journals.unshift(n);
+
+            // Update Ledger Balances based on normal balances
+            // Asset/Expense increase with Debit, decrease with Credit
+            // Liability/Income decrease with Debit, increase with Credit
+            const updateBalance = (code, amt, isDebit) => {
+                const ld = window.state.ledgers.find(x => x.code === code);
+                if(!ld) return;
+                if(ld.category === 'Asset' || ld.category === 'Expense') {
+                    ld.balance += isDebit ? amt : -amt;
+                } else {
+                    ld.balance += isDebit ? -amt : amt;
+                }
+            };
+            
+            updateBalance(drLedger, amount, true);
+            updateBalance(crLedger, amount, false);
+
+            logAudit("Record Journal", brand, `Posted Journal ${id} for Rs. ${amount.toLocaleString()}`);
+
+            try {
+                await tursoExecute("INSERT INTO journal_entries (id, date, brand, description, drLedger, crLedger, amount, creatorName) VALUES (?,?,?,?,?,?,?,?)", [id, date, brand, description, drLedger, crLedger, amount, creatorName]);
+                const drLd = window.state.ledgers.find(x => x.code === drLedger);
+                if(drLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [drLd.balance, drLd.code]);
+                const crLd = window.state.ledgers.find(x => x.code === crLedger);
+                if(crLd) await tursoExecute("UPDATE ledgers SET balance=? WHERE code=?", [crLd.balance, crLd.code]);
+            } catch(e){}
+
+            closeModal('addJournalModal'); refreshAllViews(); showNotification("Journal Entry Posted Successfully.");
+        }
+
+        function printVoucher(type, id) {
+            const data = type === 'sale' ? window.state.sales.find(x => x.id === id) : window.state.expenses.find(x => x.id === id);
+            if(!data) return;
+            const isSale = type === 'sale';
+            const title = isSale ? 'TAX INVOICE / RECEIPT' : 'PAYMENT VOUCHER';
+            
+            const assetName = window.state.ledgers.find(l => l.code === data.account)?.name || data.account;
+            const targetLedgerName = window.state.ledgers.find(l => l.code === data.ledgerCode)?.name || data.ledgerCode;
+
+            const html = `
+                <html><head><title>${title} - ${data.id}</title>
+                <style>
+                    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; line-height: 1.6; }
+                    .header { text-align: center; border-bottom: 3px solid #ed1c24; padding-bottom: 20px; margin-bottom: 30px; }
+                    .logo { font-size: 28px; font-weight: 900; color: #ed1c24; letter-spacing: 1px; margin-bottom: 5px; }
+                    .sub-logo { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 2px; }
+                    h2 { color: #333; margin-top: 25px; letter-spacing: 1px; }
+                    .details { width: 100%; margin-bottom: 40px; border-collapse: collapse; }
+                    .details td { padding: 12px 15px; border-bottom: 1px solid #eee; font-size: 14px; }
+                    .details td:first-child { font-weight: bold; width: 35%; color: #555; }
+                    .amount { font-size: 24px !important; font-weight: bold; color: ${isSale ? '#10b981' : '#ef4444'}; }
+                    .footer { margin-top: 60px; font-size: 11px; text-align: center; color: #999; border-top: 1px solid #eee; padding-top: 20px; }
+                </style>
+                </head><body onload="setTimeout(() => { window.print(); window.close(); }, 500);">
+                    <div class="header">
+                        <div class="logo">360MANAGEMENT</div>
+                        <div class="sub-logo">Solutions Beyond Boundaries</div>
+                        <h2>${title}</h2>
+                        <p style="margin:0; font-weight:bold; color:#555; text-transform: uppercase;">${data.brand}</p>
+                    </div>
+                    <table class="details">
+                        <tr><td>Reference ID:</td><td>${data.id}</td></tr>
+                        <tr><td>Date Recorded:</td><td>${data.date}</td></tr>
+                        <tr><td>${isSale ? 'Client Name:' : 'Expense Title:'}</td><td>${isSale ? data.client : data.title}</td></tr>
+                        ${!isSale ? `<tr><td>Category:</td><td>${data.category}</td></tr>` : ''}
+                        <tr><td>Payment Method:</td><td>${data.method || 'Bank Transfer'}</td></tr>
+                        <tr><td>Asset Ledger (Bank/Cash):</td><td>${data.account} - ${assetName}</td></tr>
+                        <tr><td>${isSale ? 'Income' : 'Expense'} Ledger Code:</td><td>${data.ledgerCode} - ${targetLedgerName}</td></tr>
+                        <tr><td>Authorized By:</td><td>${data.creatorName || 'System'}</td></tr>
+                        <tr><td>Total Amount:</td><td class="amount">LKR ${data.amount.toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>
+                    </table>
+                    <div class="footer">
+                        <p>This is a computer-generated document and requires no physical signature or company stamp.</p>
+                        <p>&copy; ${new Date().getFullYear()} 360management (PVT) Ltd. All Rights Reserved.</p>
+                    </div>
+                </body></html>
+            `;
+            const win = window.open('', '_blank');
+            win.document.write(html);
+            win.document.close();
+        }
+
+        function openLedgerModal() {
+            document.getElementById('ledgerOriginalCode').value = '';
+            document.getElementById('ledgerCode').value = `LDG-${Math.floor(100+Math.random()*900)}`;
+            document.getElementById('ledgerName').value = '';
+            document.getElementById('ledgerBalance').value = '0';
+            openModal('ledgerModal');
+        }
+
+        function openEditLedgerModal(code) {
+            const l = window.state.ledgers.find(x => x.code === code);
+            if(!l) return;
+            document.getElementById('ledgerOriginalCode').value = l.code;
+            document.getElementById('ledgerCode').value = l.code;
+            document.getElementById('ledgerName').value = l.name;
+            document.getElementById('ledgerCategory').value = l.category;
+            document.getElementById('ledgerBrand').value = l.brand;
+            document.getElementById('ledgerBalance').value = l.balance;
+            openModal('ledgerModal');
+        }
+
+        async function handleLedgerSubmit(e) {
+            e.preventDefault();
+            const orig = document.getElementById('ledgerOriginalCode').value;
+            const c = document.getElementById('ledgerCode').value, n = document.getElementById('ledgerName').value;
+            const cat = document.getElementById('ledgerCategory').value, b = document.getElementById('ledgerBrand').value;
+            const bal = parseFloat(document.getElementById('ledgerBalance').value), p = document.getElementById('ledgerParent').value;
+
+            if(orig) {
+                const l = window.state.ledgers.find(x => x.code === orig);
+                if(l){ l.code=c; l.name=n; l.category=cat; l.brand=b; l.balance=bal; l.parentCode=p; }
+            } else {
+                const nl = { code:c, name:n, category:cat, brand:b, balance:bal, parentCode:p };
+                window.state.ledgers.push(nl);
+                try { await tursoExecute("INSERT INTO ledgers (code, name, category, brand, balance, parentCode) VALUES (?,?,?,?,?,?)", Object.values(nl)); }catch(e){}
+            }
+            closeModal('ledgerModal'); refreshAllViews(); showNotification("Ledger saved.");
+        }
+
+        async function deleteTask(id) { if(confirm("Delete task?")){ window.state.tasks = window.state.tasks.filter(x=>x.id!==id); refreshAllViews(); try{await tursoExecute("DELETE FROM tasks WHERE id=?", [id]);}catch(e){} } }
+        async function deleteSale(id) { if(confirm("Delete sale?")){ window.state.sales = window.state.sales.filter(x=>x.id!==id); refreshAllViews(); try{await tursoExecute("DELETE FROM sales WHERE id=?", [id]);}catch(e){} } }
+        async function deleteExpense(id) { if(confirm("Delete expense?")){ window.state.expenses = window.state.expenses.filter(x=>x.id!==id); refreshAllViews(); try{await tursoExecute("DELETE FROM expenses WHERE id=?", [id]);}catch(e){} } }
+        async function deleteLedger(c) { if(confirm("Delete ledger?")){ window.state.ledgers = window.state.ledgers.filter(x=>x.code!==c); refreshAllViews(); try{await tursoExecute("DELETE FROM ledgers WHERE code=?", [c]);}catch(e){} } }
+
+        function exportTableToCSV(tableId, filename) {
+            const table = document.getElementById(tableId);
+            if(!table) return;
+            let csv = [];
+            const rows = table.querySelectorAll("tr");
+            for (let i = 0; i < rows.length; i++) {
+                let row = [], cols = rows[i].querySelectorAll("td:not(:last-child), th:not(:last-child)");
+                for (let j = 0; j < cols.length; j++) row.push('"' + cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").trim().replace(/"/g, '""') + '"');
+                csv.push(row.join(","));
+            }
+            const csvFile = new Blob([csv.join("\n")], {type: "text/csv"});
+            const dl = document.createElement("a"); dl.download = filename + ".csv"; dl.href = window.URL.createObjectURL(csvFile);
+            dl.style.display = "none"; document.body.appendChild(dl); dl.click(); document.body.removeChild(dl);
+        }
+
+        function backupDatabase() {
+            const backupData = {
+                users: window.state.users,
+                tasks: window.state.tasks,
+                sales: window.state.sales,
+                expenses: window.state.expenses,
+                journals: window.state.journals,
+                ledgers: window.state.ledgers,
+                reconciliationReports: window.state.reconciliationReports,
+                auditHistory: window.state.auditHistory
+            };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData));
+            const dlAnchorElem = document.createElement('a');
+            dlAnchorElem.setAttribute("href", dataStr);
+            dlAnchorElem.setAttribute("download", `360management_Backup_${new Date().toISOString().split('T')[0]}.json`);
+            dlAnchorElem.click();
+            showNotification("Database backup downloaded successfully!");
+        }
+
+        async function restoreDatabase(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (!confirm("WARNING: This will overwrite your entire current database. Are you sure you want to install this backup?")) {
+                event.target.value = '';
+                return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    document.getElementById('dbLoading').classList.remove('hidden');
+                    document.getElementById('dbLoading').querySelector('p').innerText = "Installing Database Backup...";
+
+                    await tursoExecute("DELETE FROM users");
+                    await tursoExecute("DELETE FROM tasks");
+                    await tursoExecute("DELETE FROM sales");
+                    await tursoExecute("DELETE FROM expenses");
+                    await tursoExecute("DELETE FROM journal_entries");
+                    await tursoExecute("DELETE FROM ledgers");
+                    await tursoExecute("DELETE FROM reconciliation_reports");
+                    await tursoExecute("DELETE FROM audit_history");
+
+                    if(data.users) for(let row of data.users) try { await tursoExecute("INSERT INTO users (id, name, email, brand, status, password, permissions) VALUES (?,?,?,?,?,?,?)", [row.id, row.name, row.email, row.brand, row.status, row.password, row.permissions]); } catch(e){}
+                    if(data.tasks) for(let row of data.tasks) try { await tursoExecute("INSERT INTO tasks (id, brand, title, client, status, creatorId, creatorName, deadline, fee, amountPaid) VALUES (?,?,?,?,?,?,?,?,?,?)", [row.id, row.brand, row.title, row.client, row.status, row.creatorId, row.creatorName, row.deadline, row.fee, row.amountPaid]); } catch(e){}
+                    if(data.sales) for(let row of data.sales) try { await tursoExecute("INSERT INTO sales (id, brand, client, amount, account, taskId, ledgerCode, date, reconciled, creatorName) VALUES (?,?,?,?,?,?,?,?,?,?)", [row.id, row.brand, row.client, row.amount, row.account, row.taskId, row.ledgerCode, row.date, row.reconciled, row.creatorName]); } catch(e){}
+                    if(data.expenses) for(let row of data.expenses) try { await tursoExecute("INSERT INTO expenses (id, title, brand, category, amount, account, ledgerCode, date, reconciled, creatorName) VALUES (?,?,?,?,?,?,?,?,?,?)", [row.id, row.title, row.brand, row.category, row.amount, row.account, row.ledgerCode, row.date, row.reconciled, row.creatorName]); } catch(e){}
+                    if(data.journals) for(let row of data.journals) try { await tursoExecute("INSERT INTO journal_entries (id, date, brand, description, drLedger, crLedger, amount, creatorName) VALUES (?,?,?,?,?,?,?,?)", [row.id, row.date, row.brand, row.description, row.drLedger, row.crLedger, row.amount, row.creatorName]); } catch(e){}
+                    if(data.ledgers) for(let row of data.ledgers) try { await tursoExecute("INSERT INTO ledgers (code, name, category, brand, balance, parentCode) VALUES (?,?,?,?,?,?)", [row.code, row.name, row.category, row.brand, row.balance, row.parentCode]); } catch(e){}
+                    if(data.reconciliationReports) for(let row of data.reconciliationReports) try { await tursoExecute("INSERT INTO reconciliation_reports (id, account, date, statementBalance, clearedBalance) VALUES (?,?,?,?,?)", [row.id, row.account, row.date, row.statementBalance, row.clearedBalance]); } catch(e){}
+                    if(data.auditHistory) for(let row of data.auditHistory) try { await tursoExecute("INSERT INTO audit_history (id, timestamp, action, brand, details, userName) VALUES (?,?,?,?,?,?)", [row.id, row.timestamp, row.action, row.brand, row.details, row.userName]); } catch(e){}
+
+                    window.state.users = (await tursoExecute("SELECT * FROM users")).rows || [];
+                    window.state.tasks = (await tursoExecute("SELECT * FROM tasks")).rows || [];
+                    window.state.sales = (await tursoExecute("SELECT * FROM sales")).rows || [];
+                    window.state.expenses = (await tursoExecute("SELECT * FROM expenses")).rows || [];
+                    window.state.journals = (await tursoExecute("SELECT * FROM journal_entries")).rows || [];
+                    window.state.ledgers = (await tursoExecute("SELECT * FROM ledgers")).rows || [];
+                    window.state.auditHistory = (await tursoExecute("SELECT * FROM audit_history ORDER BY timestamp DESC")).rows || [];
+                    try { window.state.reconciliationReports = (await tursoExecute("SELECT * FROM reconciliation_reports")).rows || []; } catch(e){}
+
+                    document.getElementById('dbLoading').classList.add('hidden');
+                    document.getElementById('dbLoading').querySelector('p').innerText = "Syncing with Turso Database...";
+                    event.target.value = '';
+                    
+                    refreshAllViews();
+                    showNotification("Database installed successfully!");
+                } catch (error) {
+                    document.getElementById('dbLoading').classList.add('hidden');
+                    console.error(error);
+                    showNotification("Failed to restore database. Invalid file.", "error");
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        window.onload = function() {
+            initDB();
+        };
+    </script>
+</body>
+</html>

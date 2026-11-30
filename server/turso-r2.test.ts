@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSchemaMigrationStatements } from './turso';
+import {
+  MAX_R2_FILE_BYTES,
+  normalizeR2Target,
+  sanitizeFileName,
+  signR2Request,
+  validateUploadMeta,
+} from './r2';
+
+test('buildSchemaMigrationStatements emits ALTER TABLE for legacy employees missing ownerId and payloadJson', () => {
+  const statements = buildSchemaMigrationStatements({
+    employees: ['id', 'empNo', 'name', 'brand'],
+  });
+  const sqls = statements.map((s) => s.sql);
+  assert.deepEqual(sqls, [
+    'ALTER TABLE employees ADD COLUMN ownerId TEXT',
+    'ALTER TABLE employees ADD COLUMN payloadJson TEXT',
+  ]);
+});
+
+test('buildSchemaMigrationStatements is case-insensitive and skips complete tables', () => {
+  const statements = buildSchemaMigrationStatements({
+    employees: ['id', 'OWNERID', 'empno', 'name', 'brand', 'payloadjson'],
+    users: ['id', 'name', 'email', 'role', 'brand', 'brandAccess', 'status', 'password', 'passwordHash', 'permissions'],
+  });
+  assert.equal(statements.length, 0);
+});
+
+test('buildSchemaMigrationStatements repairs missing columns across users and documents tables', () => {
+  const statements = buildSchemaMigrationStatements({
+    users: ['id', 'name', 'email', 'password'],
+    documents: ['id', 'title'],
+  });
+  const sqls = statements.map((s) => s.sql);
+  assert.ok(sqls.includes('ALTER TABLE users ADD COLUMN passwordHash TEXT'));
+  assert.ok(sqls.includes('ALTER TABLE users ADD COLUMN permissions TEXT'));
+  assert.ok(sqls.includes('ALTER TABLE documents ADD COLUMN r2Key TEXT'));
+  assert.ok(sqls.includes('ALTER TABLE documents ADD COLUMN payloadJson TEXT'));
+});
+
+test('normalizeR2Target handles endpoints with or without trailing bucket path cleanly', () => {
+  const withoutBucket = normalizeR2Target(
+    'https://exampleaccount.r2.cloudflarestorage.com',
+    '360-management',
+    'CYN/2026-11/DOC-123_report.pdf'
+  );
+  const withBucket = normalizeR2Target(
+    'https://exampleaccount.r2.cloudflarestorage.com/360-management/',
+    '360-management',
+    'CYN/2026-11/DOC-123_report.pdf'
+  );
+
+  assert.equal(
+    withoutBucket.requestUrl,
+    'https://exampleaccount.r2.cloudflarestorage.com/360-management/CYN/2026-11/DOC-123_report.pdf'
+  );
+  assert.equal(withBucket.requestUrl, withoutBucket.requestUrl);
+  assert.equal(withoutBucket.canonicalUri, '/360-management/CYN/2026-11/DOC-123_report.pdf');
+});
+
+test('sanitizeFileName and validateUploadMeta enforce safe file extensions and 4 MB limit', () => {
+  const cleaned = sanitizeFileName('../../etc/passwd/../Q4 Ledger (2026).xlsx');
+  assert.equal(cleaned.ext, 'xlsx');
+  assert.ok(!cleaned.safeName.includes('/'));
+
+  const okPdf = validateUploadMeta('invoice-001.pdf', 'application/pdf', 2048);
+  assert.equal(okPdf.ok, true);
+
+  const okExcel = validateUploadMeta('payroll.xlsx', undefined, 4096);
+  assert.equal(okExcel.ok, true);
+  if (okExcel.ok) {
+    assert.equal(
+      okExcel.mimeType,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+  }
+
+  const badExt = validateUploadMeta('malware.exe', 'application/octet-stream', 100);
+  assert.equal(badExt.ok, false);
+
+  const tooBig = validateUploadMeta('huge.pdf', 'application/pdf', MAX_R2_FILE_BYTES + 1);
+  assert.equal(tooBig.ok, false);
+});
+
+test('signR2Request generates deterministic AWS4-HMAC-SHA256 Authorization headers', () => {
+  const fixedDate = new Date('2026-11-30T10:00:00.000Z');
+  const signed = signR2Request({
+    method: 'PUT',
+    config: {
+      endpoint: 'https://testacct.r2.cloudflarestorage.com',
+      bucket: '360-management',
+      accessKeyId: 'test-access-key',
+      secretAccessKey: 'test-secret-key',
+    },
+    key: 'General/2026-11/DOC-1_receipt.png',
+    body: Buffer.from('hello-r2', 'utf8'),
+    contentType: 'image/png',
+    now: fixedDate,
+  });
+
+  assert.equal(
+    signed.url,
+    'https://testacct.r2.cloudflarestorage.com/360-management/General/2026-11/DOC-1_receipt.png'
+  );
+  assert.equal(signed.headers['x-amz-date'], '20261130T100000Z');
+  assert.equal(signed.headers['Content-Type'], 'image/png');
+  assert.ok(
+    signed.headers.Authorization.startsWith(
+      'AWS4-HMAC-SHA256 Credential=test-access-key/20261130/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature='
+    )
+  );
+});

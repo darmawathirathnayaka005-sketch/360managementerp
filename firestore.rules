@@ -1,0 +1,766 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'yasasdananjaya73@gmail.com' ||
+        request.auth.token.email == 'yasasdananjaya77@gmail.com'
+      );
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalMapList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxItems &&
+        (data[field].size() == 0 || data[field][0] is map)
+      );
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'brandAccess', 'permissions', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'brandAccess', 'permissions', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['admin', 'accountant', 'manager', 'staff']
+        && data.brandAccess is string && data.brandAccess.size() >= 1 && data.brandAccess.size() <= 400
+        && data.permissions is string && data.permissions.size() >= 1 && data.permissions.size() <= 500
+        && data.status in ['Active', 'Inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'code', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'code', 'subtitle', 'subtitleSi', 'desc',
+          'defaultIncomeLedger', 'defaultExpenseLedger', 'defaultBankLedger',
+          'workingDaysPerMonth', 'workingHoursPerDay', 'otMultiplier',
+          'epfEmployeePct', 'epfEmployerPct', 'etfEmployerPct',
+          'invoicePrefix', 'paymentTermsDays', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 16
+        && isValidOptionalString(data, 'subtitle', 160)
+        && isValidOptionalString(data, 'subtitleSi', 200)
+        && isValidOptionalString(data, 'desc', 500)
+        && isValidOptionalString(data, 'defaultIncomeLedger', 40)
+        && isValidOptionalString(data, 'defaultExpenseLedger', 40)
+        && isValidOptionalString(data, 'defaultBankLedger', 40)
+        && isValidOptionalNumber(data, 'workingDaysPerMonth', 1, 31)
+        && isValidOptionalNumber(data, 'workingHoursPerDay', 1, 24)
+        && isValidOptionalNumber(data, 'otMultiplier', 1, 5)
+        && isValidOptionalNumber(data, 'epfEmployeePct', 0, 50)
+        && isValidOptionalNumber(data, 'epfEmployerPct', 0, 50)
+        && isValidOptionalNumber(data, 'etfEmployerPct', 0, 50)
+        && isValidOptionalString(data, 'invoicePrefix', 20)
+        && isValidOptionalNumber(data, 'paymentTermsDays', 0, 365)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'brand', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'brand', 'name', 'contactPerson', 'email', 'phone', 'address', 'brn', 'paymentTermsDays', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && isValidOptionalString(data, 'contactPerson', 120)
+        && isValidOptionalString(data, 'email', 160)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'address', 240)
+        && isValidOptionalString(data, 'brn', 60)
+        && isValidOptionalNumber(data, 'paymentTermsDays', 0, 365)
+        && isValidOptionalString(data, 'notes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'brand', 'name', 'vendorType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'brand', 'name', 'vendorType', 'contactPerson', 'email', 'phone', 'address', 'brn', 'bankDetails', 'paymentTermsDays', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.vendorType in ['Company', 'Individual', 'Contractor', 'Utility & SaaS', 'Landlord']
+        && isValidOptionalString(data, 'contactPerson', 120)
+        && isValidOptionalString(data, 'email', 160)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'address', 240)
+        && isValidOptionalString(data, 'brn', 60)
+        && isValidOptionalString(data, 'bankDetails', 200)
+        && isValidOptionalNumber(data, 'paymentTermsDays', 0, 365)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'brand', 'title', 'client', 'status', 'creatorId', 'creatorName', 'deadline', 'fee', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'brand', 'title', 'client', 'status', 'priority', 'creatorId', 'creatorName', 'startDate', 'deadline', 'fee', 'notes', 'stages', 'progressNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.client is string && data.client.size() >= 1 && data.client.size() <= 140
+        && data.status in ['Pending', 'In Progress', 'Review', 'Completed']
+        && (!('priority' in data) || data.priority in ['Low', 'Medium', 'High', 'Urgent'])
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && isValidOptionalString(data, 'startDate', 20)
+        && data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 20
+        && data.fee is number && data.fee >= 0 && data.fee <= 10000000000
+        && isValidOptionalString(data, 'notes', 1000)
+        && isValidOptionalMapList(data, 'stages', 25)
+        && isValidOptionalMapList(data, 'progressNotes', 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'brand', 'client', 'amount', 'account', 'ledgerCode', 'method', 'date', 'reconciled', 'creatorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'brand', 'client', 'description', 'entryType', 'amount', 'account', 'ledgerCode', 'method', 'taskId', 'invoiceRef', 'date', 'dueDate', 'reconciled', 'creatorName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.client is string && data.client.size() >= 1 && data.client.size() <= 140
+        && isValidOptionalString(data, 'description', 240)
+        && (!('entryType' in data) || data.entryType in ['direct_sale', 'invoice', 'payment', 'client_advance', 'apply_advance'])
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000000
+        && data.account is string && data.account.size() >= 1 && data.account.size() <= 40
+        && data.ledgerCode is string && data.ledgerCode.size() >= 1 && data.ledgerCode.size() <= 40
+        && data.method in ['Bank Transfer', 'Cash', 'Cheque', 'Card']
+        && isValidOptionalString(data, 'taskId', 64)
+        && isValidOptionalString(data, 'invoiceRef', 64)
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && isValidOptionalString(data, 'dueDate', 20)
+        && data.reconciled in [0, 1, 2]
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'brand', 'category', 'amount', 'account', 'ledgerCode', 'method', 'date', 'reconciled', 'creatorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'vendor', 'brand', 'category', 'entryType', 'amount', 'account', 'ledgerCode', 'method', 'billRef', 'date', 'dueDate', 'reconciled', 'creatorName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && isValidOptionalString(data, 'vendor', 140)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.category in ['Operational', 'Vendor Payout', 'Payroll', 'Marketing', 'Utilities & Rent', 'Software & IT', 'Tax & Statutory']
+        && (!('entryType' in data) || data.entryType in ['expense', 'bill', 'bill_payment', 'vendor_advance', 'apply_vendor_advance', 'staff_advance'])
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000000
+        && data.account is string && data.account.size() >= 1 && data.account.size() <= 40
+        && data.ledgerCode is string && data.ledgerCode.size() >= 1 && data.ledgerCode.size() <= 40
+        && data.method in ['Bank Transfer', 'Cash', 'Cheque', 'Card']
+        && isValidOptionalString(data, 'billRef', 64)
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && isValidOptionalString(data, 'dueDate', 20)
+        && data.reconciled in [0, 1, 2]
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournal(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'date', 'brand', 'description', 'drLedger', 'crLedger', 'amount', 'creatorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'date', 'brand', 'description', 'drLedger', 'crLedger', 'amount', 'creatorName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 240
+        && data.drLedger is string && data.drLedger.size() >= 1 && data.drLedger.size() <= 40
+        && data.crLedger is string && data.crLedger.size() >= 1 && data.crLedger.size() <= 40
+        && data.drLedger != data.crLedger
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000000
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLedger(data) {
+      return data.keys().hasAll(['code', 'ownerId', 'name', 'category', 'brand', 'openingBalance', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerId', 'name', 'category', 'brand', 'openingBalance', 'parentCode', 'createdAt', 'updatedAt'])
+        && isValidId(data.code)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.openingBalance is number && data.openingBalance >= -10000000000 && data.openingBalance <= 10000000000
+        && isValidOptionalString(data, 'parentCode', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReconciliation(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'account', 'accountName', 'date', 'statementBalance', 'clearedBalance', 'clearedCount', 'creatorName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'account', 'accountName', 'date', 'statementBalance', 'clearedBalance', 'clearedCount', 'creatorName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.account is string && data.account.size() >= 1 && data.account.size() <= 40
+        && data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 120
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && data.statementBalance is number
+        && data.clearedBalance is number
+        && data.statementBalance == data.clearedBalance
+        && data.clearedCount is number && data.clearedCount >= 0
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRecurringBill(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'brand', 'category', 'amount', 'ledgerCode', 'payAccount', 'frequency', 'dueDayOfMonth', 'notifyDaysBefore', 'nextDueDate', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'vendor', 'brand', 'category', 'amount', 'ledgerCode', 'payAccount', 'frequency', 'dueDayOfMonth', 'notifyDaysBefore', 'nextDueDate', 'lastPaidDate', 'isActive', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && isValidOptionalString(data, 'vendor', 140)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.category in ['Operational', 'Vendor Payout', 'Payroll', 'Marketing', 'Utilities & Rent', 'Software & IT', 'Tax & Statutory']
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000000
+        && data.ledgerCode is string && data.ledgerCode.size() >= 1 && data.ledgerCode.size() <= 40
+        && data.payAccount is string && data.payAccount.size() >= 1 && data.payAccount.size() <= 40
+        && data.frequency in ['Monthly', 'Quarterly', 'Annual']
+        && data.dueDayOfMonth is number && data.dueDayOfMonth >= 1 && data.dueDayOfMonth <= 31
+        && data.notifyDaysBefore is number && data.notifyDaysBefore >= 0 && data.notifyDaysBefore <= 90
+        && data.nextDueDate is string && data.nextDueDate.size() >= 4 && data.nextDueDate.size() <= 20
+        && isValidOptionalString(data, 'lastPaidDate', 20)
+        && data.isActive is bool
+        && isValidOptionalString(data, 'notes', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'empNo', 'name', 'brand', 'department', 'designation', 'employmentType', 'basicSalary', 'allowances', 'otMultiplier', 'epfEligible', 'joinDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'empNo', 'name', 'nic', 'brand', 'department', 'designation', 'employmentType', 'basicSalary', 'allowances', 'otMultiplier', 'epfEligible', 'bankName', 'bankAccount', 'phone', 'joinDate', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.empNo is string && data.empNo.size() >= 1 && data.empNo.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && isValidOptionalString(data, 'nic', 30)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 100
+        && data.employmentType in ['Manpower', 'Permanent', 'Contract']
+        && data.basicSalary is number && data.basicSalary >= 0 && data.basicSalary <= 100000000
+        && data.allowances is number && data.allowances >= 0 && data.allowances <= 100000000
+        && data.otMultiplier is number && data.otMultiplier >= 1 && data.otMultiplier <= 5
+        && data.epfEligible is bool
+        && isValidOptionalString(data, 'bankName', 80)
+        && isValidOptionalString(data, 'bankAccount', 60)
+        && isValidOptionalString(data, 'phone', 40)
+        && data.joinDate is string && data.joinDate.size() >= 4 && data.joinDate.size() <= 20
+        && data.status in ['Active', 'Inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'date', 'employeeId', 'employeeName', 'brand', 'status', 'regularHours', 'otHours', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'date', 'employeeId', 'employeeName', 'brand', 'status', 'checkIn', 'checkOut', 'regularHours', 'otHours', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 64
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 140
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.status in ['Present', 'Half Day', 'Absent', 'Leave']
+        && isValidOptionalString(data, 'checkIn', 16)
+        && isValidOptionalString(data, 'checkOut', 16)
+        && data.regularHours is number && data.regularHours >= 0 && data.regularHours <= 24
+        && data.otHours is number && data.otHours >= 0 && data.otHours <= 24
+        && isValidOptionalString(data, 'notes', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayrollRun(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'month', 'brand', 'generatedDate', 'employeeCount', 'totalBasic', 'totalAllowances', 'totalOtPay', 'totalGross', 'totalEpfEmployee', 'totalAdvanceDeduction', 'totalNetPay', 'totalEpfEmployer', 'totalEtfEmployer', 'postedToAccounting', 'creatorName', 'lines', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'month', 'brand', 'generatedDate', 'employeeCount', 'totalBasic', 'totalAllowances', 'totalOtPay', 'totalGross', 'totalEpfEmployee', 'totalAdvanceDeduction', 'totalNetPay', 'totalEpfEmployer', 'totalEtfEmployer', 'postedToAccounting', 'journalRef', 'expenseRef', 'creatorName', 'lines', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.month is string && data.month.size() >= 6 && data.month.size() <= 12
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.generatedDate is string && data.generatedDate.size() >= 4 && data.generatedDate.size() <= 20
+        && data.employeeCount is number && data.employeeCount >= 0 && data.employeeCount <= 500
+        && data.totalBasic is number && data.totalBasic >= 0
+        && data.totalAllowances is number && data.totalAllowances >= 0
+        && data.totalOtPay is number && data.totalOtPay >= 0
+        && data.totalGross is number && data.totalGross >= 0
+        && data.totalEpfEmployee is number && data.totalEpfEmployee >= 0
+        && data.totalAdvanceDeduction is number && data.totalAdvanceDeduction >= 0
+        && data.totalNetPay is number && data.totalNetPay >= 0
+        && data.totalEpfEmployer is number && data.totalEpfEmployer >= 0
+        && data.totalEtfEmployer is number && data.totalEtfEmployer >= 0
+        && data.postedToAccounting is bool
+        && isValidOptionalString(data, 'journalRef', 64)
+        && isValidOptionalString(data, 'expenseRef', 64)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && data.lines is list && data.lines.size() <= 500 && (data.lines.size() == 0 || data.lines[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'companyName', 'currency', 'defaultWorkingDaysPerMonth', 'defaultWorkingHoursPerDay', 'defaultOtMultiplier', 'epfEmployeePct', 'epfEmployerPct', 'etfEmployerPct', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'companyName', 'brn', 'tin', 'address', 'phone', 'email', 'currency', 'fiscalYearStartMonth', 'defaultWorkingDaysPerMonth', 'defaultWorkingHoursPerDay', 'defaultOtMultiplier', 'epfEmployeePct', 'epfEmployerPct', 'etfEmployerPct', 'defaultPaymentTermsDays', 'autoPostPayroll', 'autoCreateArOnInvoice', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && isValidOptionalString(data, 'brn', 60)
+        && isValidOptionalString(data, 'tin', 60)
+        && isValidOptionalString(data, 'address', 240)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'email', 160)
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+        && isValidOptionalNumber(data, 'fiscalYearStartMonth', 1, 12)
+        && data.defaultWorkingDaysPerMonth is number && data.defaultWorkingDaysPerMonth >= 1 && data.defaultWorkingDaysPerMonth <= 31
+        && data.defaultWorkingHoursPerDay is number && data.defaultWorkingHoursPerDay >= 1 && data.defaultWorkingHoursPerDay <= 24
+        && data.defaultOtMultiplier is number && data.defaultOtMultiplier >= 1 && data.defaultOtMultiplier <= 5
+        && data.epfEmployeePct is number && data.epfEmployeePct >= 0 && data.epfEmployeePct <= 50
+        && data.epfEmployerPct is number && data.epfEmployerPct >= 0 && data.epfEmployerPct <= 50
+        && data.etfEmployerPct is number && data.etfEmployerPct >= 0 && data.etfEmployerPct <= 50
+        && isValidOptionalNumber(data, 'defaultPaymentTermsDays', 0, 365)
+        && (!('autoPostPayroll' in data) || data.autoPostPayroll is bool)
+        && (!('autoCreateArOnInvoice' in data) || data.autoCreateArOnInvoice is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAudit(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'timestamp', 'action', 'brand', 'details', 'userName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'timestamp', 'action', 'brand', 'details', 'userName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && (data.ownerId == request.auth.uid || isBootstrapAdmin())
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 300
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    // Health check document for connection validation
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Users Collection (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrapAdmin() ||
+          (isOwner(userId) && incoming().role == 'staff' && incoming().status == 'Active')
+        );
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'brandAccess', 'permissions', 'status', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isBootstrapAdmin() && userId != request.auth.uid;
+    }
+
+    // Brands Collection
+    match /brands/{brandId} {
+      allow get: if isValidId(brandId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(brandId)
+        && isValidBrand(incoming())
+        && incoming().id == brandId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(brandId)
+        && isValidBrand(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'code', 'subtitle', 'subtitleSi', 'desc',
+          'defaultIncomeLedger', 'defaultExpenseLedger', 'defaultBankLedger',
+          'workingDaysPerMonth', 'workingHoursPerDay', 'otMultiplier',
+          'epfEmployeePct', 'epfEmployerPct', 'etfEmployerPct',
+          'invoicePrefix', 'paymentTermsDays', 'updatedAt'
+        ]);
+      allow delete: if isValidId(brandId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Clients Collection
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(clientId)
+        && isValidClient(incoming())
+        && incoming().id == clientId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(clientId)
+        && isValidClient(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'name', 'contactPerson', 'email', 'phone', 'address', 'brn', 'paymentTermsDays', 'notes', 'updatedAt']);
+      allow delete: if isValidId(clientId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Vendors / Suppliers Collection
+    match /vendors/{vendorId} {
+      allow get: if isValidId(vendorId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && incoming().id == vendorId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'name', 'vendorType', 'contactPerson', 'email', 'phone', 'address', 'brn', 'bankDetails', 'paymentTermsDays', 'updatedAt']);
+      allow delete: if isValidId(vendorId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Service Tasks Collection
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().id == taskId
+        && incoming().creatorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && (existing().status != 'Completed' || isBootstrapAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'title', 'client', 'status', 'priority', 'startDate', 'deadline', 'fee', 'notes', 'stages', 'progressNotes', 'updatedAt'])) ||
+          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'title', 'client', 'status', 'priority', 'startDate', 'deadline', 'fee', 'notes', 'stages', 'progressNotes', 'updatedAt']))
+        );
+      allow delete: if isValidId(taskId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Sales Collection
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(saleId)
+        && isValidSale(incoming())
+        && incoming().id == saleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(saleId)
+        && isValidSale(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && (existing().reconciled != 2 || isBootstrapAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['reconciled', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'client', 'description', 'entryType', 'amount', 'account', 'ledgerCode', 'method', 'taskId', 'invoiceRef', 'date', 'dueDate', 'reconciled', 'updatedAt'])
+        );
+      allow delete: if isValidId(saleId) && isVerified() && (isBootstrapAdmin() || (existing().ownerId == request.auth.uid && existing().reconciled != 2));
+    }
+
+    // Expenses Collection
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().id == expenseId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && (existing().reconciled != 2 || isBootstrapAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['reconciled', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'vendor', 'brand', 'category', 'entryType', 'amount', 'account', 'ledgerCode', 'method', 'billRef', 'date', 'dueDate', 'reconciled', 'updatedAt'])
+        );
+      allow delete: if isValidId(expenseId) && isVerified() && (isBootstrapAdmin() || (existing().ownerId == request.auth.uid && existing().reconciled != 2));
+    }
+
+    // General Journals Collection
+    match /journals/{journalId} {
+      allow get: if isValidId(journalId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(journalId)
+        && isValidJournal(incoming())
+        && incoming().id == journalId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(journalId)
+        && isValidJournal(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'brand', 'description', 'drLedger', 'crLedger', 'amount', 'updatedAt']);
+      allow delete: if isValidId(journalId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Chart of Accounts Ledgers Collection
+    match /ledgers/{ledgerId} {
+      allow get: if isValidId(ledgerId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(ledgerId)
+        && isValidLedger(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(ledgerId)
+        && isValidLedger(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().code == existing().code
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'brand', 'openingBalance', 'parentCode', 'updatedAt']);
+      allow delete: if isValidId(ledgerId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Reconciliations Collection
+    match /reconciliations/{reconId} {
+      allow get: if isValidId(reconId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(reconId)
+        && isValidReconciliation(incoming())
+        && incoming().id == reconId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reconId) && isBootstrapAdmin();
+    }
+
+    // Recurring Fixed Bills Collection
+    match /recurring_bills/{billId} {
+      allow get: if isValidId(billId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(billId)
+        && isValidRecurringBill(incoming())
+        && incoming().id == billId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(billId)
+        && isValidRecurringBill(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'vendor', 'brand', 'category', 'amount', 'ledgerCode', 'payAccount', 'frequency', 'dueDayOfMonth', 'notifyDaysBefore', 'nextDueDate', 'lastPaidDate', 'isActive', 'notes', 'updatedAt']);
+      allow delete: if isValidId(billId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Employees & Manpower Workforce Collection (PII isolated)
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming())
+        && incoming().id == employeeId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['empNo', 'name', 'nic', 'brand', 'department', 'designation', 'employmentType', 'basicSalary', 'allowances', 'otMultiplier', 'epfEligible', 'bankName', 'bankAccount', 'phone', 'joinDate', 'status', 'updatedAt']);
+      allow delete: if isValidId(employeeId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Daily Attendance Collection
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && incoming().id == attendanceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkIn', 'checkOut', 'regularHours', 'otHours', 'notes', 'updatedAt']);
+      allow delete: if isValidId(attendanceId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Monthly Payroll Runs Collection
+    match /payroll_runs/{runId} {
+      allow get: if isValidId(runId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(runId)
+        && isValidPayrollRun(incoming())
+        && incoming().id == runId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(runId)
+        && isValidPayrollRun(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['postedToAccounting', 'journalRef', 'expenseRef', 'updatedAt']);
+      allow delete: if isValidId(runId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Organization ERP Settings Collection
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(settingId)
+        && isValidSettings(incoming())
+        && incoming().id == settingId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(settingId)
+        && isValidSettings(incoming())
+        && (isBootstrapAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'brn', 'tin', 'address', 'phone', 'email', 'currency', 'fiscalYearStartMonth', 'defaultWorkingDaysPerMonth', 'defaultWorkingHoursPerDay', 'defaultOtMultiplier', 'epfEmployeePct', 'epfEmployerPct', 'etfEmployerPct', 'defaultPaymentTermsDays', 'autoPostPayroll', 'autoCreateArOnInvoice', 'updatedAt']);
+      allow delete: if isValidId(settingId) && isBootstrapAdmin();
+    }
+
+    // Immutable Audit History Collection
+    match /audit_history/{auditId} {
+      allow get: if isValidId(auditId) && isVerified() && (isBootstrapAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(auditId)
+        && isValidAudit(incoming())
+        && incoming().id == auditId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,102 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/dashboard"
+  to = "/dashboard/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/brands"
+  to = "/brands/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/clients"
+  to = "/clients/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/vendors"
+  to = "/vendors/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/tasks"
+  to = "/tasks/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/sales"
+  to = "/sales/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/expenses"
+  to = "/expenses/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/journals"
+  to = "/journals/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/banking"
+  to = "/banking/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/ledgers"
+  to = "/ledgers/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/reconciliation"
+  to = "/reconciliation/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/attendance"
+  to = "/attendance/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/payroll"
+  to = "/payroll/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/documents"
+  to = "/documents/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/reports"
+  to = "/reports/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/history"
+  to = "/history/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/users"
+  to = "/users/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/settings"
+  to = "/settings/index.html"
+  status = 200
