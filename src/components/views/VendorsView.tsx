@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Download, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { BrandName, ExpenseRecord, VendorRecord, VendorType } from '../../types/erp';
+import type {
+  AccountingLinkSettings,
+  BrandName,
+  ExpenseRecord,
+  VendorRecord,
+  VendorType,
+} from '../../types/erp';
 import { VENDOR_TYPES } from '../../types/erp';
 import { computeVendorBalanceSummary, downloadCSV, formatLKR } from '../../utils/accounting';
 
@@ -8,6 +14,7 @@ interface VendorsViewProps {
   vendors: VendorRecord[];
   expenses: ExpenseRecord[];
   allowedBrands: BrandName[];
+  accountingLinks?: AccountingLinkSettings;
   onSaveVendor: (input: Omit<VendorRecord, 'id' | 'ownerId'> & { id?: string }) => Promise<void>;
   onDeleteVendor: (id: string) => void;
 }
@@ -16,9 +23,12 @@ export function VendorsView({
   vendors,
   expenses,
   allowedBrands,
+  accountingLinks,
   onSaveVendor,
   onDeleteVendor,
 }: VendorsViewProps) {
+  const vAdvCode = accountingLinks?.vendorAdvanceAccountCode || '1200';
+  const apCode = accountingLinks?.apAccountCode || '2000';
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<VendorRecord | null>(null);
@@ -104,11 +114,11 @@ export function VendorsView({
         'Email',
         'Phone',
         'Total Paid',
-        'Advances Paid (1200)',
-        'A/P Payable (2000)',
+        `Advances Paid (${vAdvCode})`,
+        `A/P Payable (${apCode})`,
       ],
       filtered.map((v) => {
-        const sum = computeVendorBalanceSummary(v.name, expenses);
+        const sum = computeVendorBalanceSummary(v.name, expenses, accountingLinks);
         return [
           v.id,
           v.name,
@@ -168,14 +178,14 @@ export function VendorsView({
                 <th className="py-3 px-4 font-semibold">Vendor &amp; Category</th>
                 <th className="py-3 px-4 font-semibold">Division &amp; Contact</th>
                 <th className="py-3 px-4 font-semibold text-right">Total Paid</th>
-                <th className="py-3 px-4 font-semibold text-right">Advances Paid (1200)</th>
-                <th className="py-3 px-4 font-semibold text-right">Payable Due (2000)</th>
+                <th className="py-3 px-4 font-semibold text-right">Advances Paid ({vAdvCode})</th>
+                <th className="py-3 px-4 font-semibold text-right">Payable Due ({apCode})</th>
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.map((v) => {
-                const sum = computeVendorBalanceSummary(v.name, expenses);
+                const sum = computeVendorBalanceSummary(v.name, expenses, accountingLinks);
                 return (
                   <tr key={v.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4">

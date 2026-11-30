@@ -1,27 +1,30 @@
-import type {
-  AttendanceRecord,
-  BrandDefinition,
-  BrandName,
-  ClientRecord,
-  ComputedLedger,
-  ComputedTask,
-  EmployeeRecord,
-  ErpSettings,
-  ExpenseEntryType,
-  ExpenseRecord,
-  JournalEntry,
-  LedgerAccount,
-  LedgerCategory,
-  ModuleId,
-  PayrollSlipLine,
-  RecurringFrequency,
-  RecurringObligation,
-  SaleEntryType,
-  SaleRecord,
-  ServiceTask,
-  SplitAllocationLine,
-  UserProfile,
-  VendorRecord,
+import {
+  EXPENSE_ENTRY_TYPES,
+  SALE_ENTRY_TYPES,
+  type AccountingLinkSettings,
+  type AttendanceRecord,
+  type BrandDefinition,
+  type BrandName,
+  type ComputedLedger,
+  type ComputedTask,
+  type CustomTransactionType,
+  type EmployeeRecord,
+  type ErpSettings,
+  type ExpenseEntryType,
+  type ExpenseRecord,
+  type JournalEntry,
+  type LedgerAccount,
+  type LedgerCategory,
+  type ModuleId,
+  type PayrollRun,
+  type PayrollSlipLine,
+  type RecurringFrequency,
+  type RecurringObligation,
+  type SaleEntryType,
+  type SaleRecord,
+  type ServiceTask,
+  type SplitAllocationLine,
+  type UserProfile,
 } from '../types/erp';
 
 export function isDebitNormal(category: LedgerCategory): boolean {
@@ -75,54 +78,379 @@ export function advanceDueDate(
   return result.toISOString().split('T')[0];
 }
 
+export interface ResolvedAccountingLinks {
+  reconcilableAccounts: string[];
+  arAccountCode: string;
+  vendorAdvanceAccountCode: string;
+  staffAdvanceAccountCode: string;
+  apAccountCode: string;
+  clientAdvanceAccountCode: string;
+  salariesExpenseCode: string;
+  manpowerWagesExpenseCode: string;
+  otExpenseCode: string;
+  epfEmployerExpenseCode: string;
+  etfEmployerExpenseCode: string;
+  epfPayableCode: string;
+  etfPayableCode: string;
+  salariesPayableCode: string;
+  defaultBankCode: string;
+  defaultTypeMappings: Record<string, { drLedger?: string; crLedger?: string }>;
+}
+
+function pickExistingLedgerCode(
+  ledgers: LedgerAccount[],
+  configured: string | undefined,
+  fallbacks: string[],
+  categoryHint?: LedgerCategory
+): string {
+  if (ledgers.length === 0) {
+    return configured || fallbacks[0] || '';
+  }
+  const byCode = new Map(ledgers.map((l) => [l.code, l]));
+  if (configured && byCode.has(configured)) return configured;
+  for (const fb of fallbacks) {
+    if (fb && byCode.has(fb)) return fb;
+  }
+  if (categoryHint) {
+    const firstCat = ledgers.find((l) => l.category === categoryHint);
+    if (firstCat) return firstCat.code;
+  }
+  return configured || fallbacks[0] || ledgers[0]?.code || '';
+}
+
+export function getReconcilableLedgers<T extends LedgerAccount>(
+  ledgers: T[],
+  settings?: ErpSettings
+): T[] {
+  const configuredCodes = settings?.accountingLinks?.reconcilableAccounts;
+  if (Array.isArray(configuredCodes) && configuredCodes.length > 0) {
+    const codeSet = new Set(configuredCodes);
+    const matched = ledgers.filter((l) => codeSet.has(l.code));
+    if (matched.length > 0) {
+      return matched;
+    }
+  }
+
+  const assetLedgers = ledgers.filter((l) => l.category === 'Asset');
+  const hasAssetChildrenOf1000 = assetLedgers.some((l) => l.parentCode === '1000');
+
+  const detected = assetLedgers.filter((l) => {
+    if (l.parentCode === '1000') return true;
+    const maybeComputed = l as Partial<ComputedLedger>;
+    const hasActivityOrBalance =
+      (Number(l.openingBalance) || 0) !== 0 ||
+      (Number(maybeComputed.balance) || 0) !== 0 ||
+      (Number(maybeComputed.debitTotal) || 0) !== 0 ||
+      (Number(maybeComputed.creditTotal) || 0) !== 0;
+
+    if (l.code === '1000') {
+      return !hasAssetChildrenOf1000 || hasActivityOrBalance;
+    }
+    if (l.code.startsWith('10')) return true;
+    if (
+      /(cash|bank|petty|treasury|cheque|undeposited)/i.test(l.name) &&
+      !['1100', '1200', '1300', '1500', '1550'].includes(l.code)
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  if (detected.length > 0) return detected;
+  return assetLedgers;
+}
+
+export function resolveAccountingLinks(
+  settings: ErpSettings | undefined,
+  ledgers: LedgerAccount[]
+): ResolvedAccountingLinks {
+  const cfg = settings?.accountingLinks;
+  const reconcilable = getReconcilableLedgers(ledgers, settings).map((l) => l.code);
+  const defaultBankCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.defaultBankCode,
+    [...reconcilable, '1010', '1020', '1000'],
+    'Asset'
+  );
+  const salariesExpenseCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.salariesExpenseCode,
+    ['6010', '5020', '6000'],
+    'Expense'
+  );
+  const manpowerWagesExpenseCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.manpowerWagesExpenseCode,
+    ['5020', salariesExpenseCode, '5010', '6010'],
+    'Expense'
+  );
+  const otExpenseCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.otExpenseCode,
+    ['6012', salariesExpenseCode, '6010', '5020'],
+    'Expense'
+  );
+  const epfEmployerExpenseCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.epfEmployerExpenseCode,
+    ['6015', salariesExpenseCode, '6010'],
+    'Expense'
+  );
+  const etfEmployerExpenseCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.etfEmployerExpenseCode,
+    ['6015', epfEmployerExpenseCode, salariesExpenseCode, '6010'],
+    'Expense'
+  );
+  const epfPayableCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.epfPayableCode,
+    ['2100', '2200', '2000'],
+    'Liability'
+  );
+  const etfPayableCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.etfPayableCode,
+    ['2110', epfPayableCode, '2100', '2000'],
+    'Liability'
+  );
+  const salariesPayableCode = pickExistingLedgerCode(
+    ledgers,
+    cfg?.salariesPayableCode,
+    ['2120', '2200', '2000'],
+    'Liability'
+  );
+
+  return {
+    reconcilableAccounts: reconcilable,
+    arAccountCode: pickExistingLedgerCode(ledgers, cfg?.arAccountCode, ['1100'], 'Asset'),
+    vendorAdvanceAccountCode: pickExistingLedgerCode(ledgers, cfg?.vendorAdvanceAccountCode, ['1200'], 'Asset'),
+    staffAdvanceAccountCode: pickExistingLedgerCode(ledgers, cfg?.staffAdvanceAccountCode, ['1300'], 'Asset'),
+    apAccountCode: pickExistingLedgerCode(ledgers, cfg?.apAccountCode, ['2000'], 'Liability'),
+    clientAdvanceAccountCode: pickExistingLedgerCode(ledgers, cfg?.clientAdvanceAccountCode, ['2050'], 'Liability'),
+    salariesExpenseCode,
+    manpowerWagesExpenseCode,
+    otExpenseCode,
+    epfEmployerExpenseCode,
+    etfEmployerExpenseCode,
+    epfPayableCode,
+    etfPayableCode,
+    salariesPayableCode,
+    defaultBankCode,
+    defaultTypeMappings: cfg?.defaultTypeMappings || {},
+  };
+}
+
+export interface TransactionTypeOption {
+  id: string;
+  label: string;
+  hint: string;
+  isCustom?: boolean;
+  customConfig?: CustomTransactionType;
+}
+
+export function getAllSaleTransactionTypes(settings?: ErpSettings): TransactionTypeOption[] {
+  const custom = (settings?.customTransactionTypes || [])
+    .filter((t) => t.scope === 'sale')
+    .map((t) => ({
+      id: t.id,
+      label: t.label,
+      hint: t.hint || `DR ${t.drLedger} / CR ${t.crLedger}`,
+      isCustom: true,
+      customConfig: t,
+    }));
+  const builtins: TransactionTypeOption[] = SALE_ENTRY_TYPES.map((t) => {
+    const ov = settings?.accountingLinks?.defaultTypeMappings?.[t.id];
+    const hint =
+      ov && (ov.drLedger || ov.crLedger)
+        ? `DR ${ov.drLedger || 'Auto'} / CR ${ov.crLedger || 'Auto'} (Custom Default)`
+        : t.hint;
+    return { ...t, hint, isCustom: false };
+  });
+  return [...builtins, ...custom];
+}
+
+export function getAllExpenseTransactionTypes(settings?: ErpSettings): TransactionTypeOption[] {
+  const custom = (settings?.customTransactionTypes || [])
+    .filter((t) => t.scope === 'expense')
+    .map((t) => ({
+      id: t.id,
+      label: t.label,
+      hint: t.hint || `DR ${t.drLedger} / CR ${t.crLedger}`,
+      isCustom: true,
+      customConfig: t,
+    }));
+  const builtins: TransactionTypeOption[] = EXPENSE_ENTRY_TYPES.map((t) => {
+    const ov = settings?.accountingLinks?.defaultTypeMappings?.[t.id];
+    const hint =
+      ov && (ov.drLedger || ov.crLedger)
+        ? `DR ${ov.drLedger || 'Auto'} / CR ${ov.crLedger || 'Auto'} (Custom Default)`
+        : t.hint;
+    return { ...t, hint, isCustom: false };
+  });
+  return [...builtins, ...custom];
+}
+
+export function resolveAutoSaleLedgers(
+  entryType: SaleEntryType,
+  opts: {
+    bankAccountCode?: string;
+    incomeLedgerCode?: string;
+    settings?: ErpSettings;
+    ledgers?: LedgerAccount[];
+  }
+): { account: string; ledgerCode: string } {
+  const links = opts.ledgers
+    ? resolveAccountingLinks(opts.settings, opts.ledgers)
+    : {
+        arAccountCode: opts.settings?.accountingLinks?.arAccountCode || '1100',
+        clientAdvanceAccountCode: opts.settings?.accountingLinks?.clientAdvanceAccountCode || '2050',
+        defaultBankCode: opts.settings?.accountingLinks?.defaultBankCode || '1010',
+        defaultTypeMappings: opts.settings?.accountingLinks?.defaultTypeMappings || {},
+      };
+  const bank = opts.bankAccountCode || links.defaultBankCode || '1010';
+  const income = opts.incomeLedgerCode || '4010';
+
+  const custom = (opts.settings?.customTransactionTypes || []).find(
+    (t) => t.scope === 'sale' && t.id === entryType
+  );
+  if (custom) {
+    return {
+      account: custom.drLedger || bank,
+      ledgerCode: custom.crLedger || income,
+    };
+  }
+
+  let base: { account: string; ledgerCode: string };
+  switch (entryType) {
+    case 'invoice':
+      base = { account: links.arAccountCode, ledgerCode: income };
+      break;
+    case 'payment':
+      base = { account: bank, ledgerCode: links.arAccountCode };
+      break;
+    case 'client_advance':
+      base = { account: bank, ledgerCode: links.clientAdvanceAccountCode };
+      break;
+    case 'apply_advance':
+      base = { account: links.clientAdvanceAccountCode, ledgerCode: income };
+      break;
+    case 'direct_sale':
+    default:
+      base = { account: bank, ledgerCode: income };
+      break;
+  }
+
+  const ov = links.defaultTypeMappings[entryType];
+  if (ov) {
+    return {
+      account: ov.drLedger || base.account,
+      ledgerCode: ov.crLedger || base.ledgerCode,
+    };
+  }
+  return base;
+}
+
+export function resolveAutoExpenseLedgers(
+  entryType: ExpenseEntryType,
+  opts: {
+    bankAccountCode?: string;
+    expenseLedgerCode?: string;
+    settings?: ErpSettings;
+    ledgers?: LedgerAccount[];
+  }
+): { ledgerCode: string; account: string } {
+  const links = opts.ledgers
+    ? resolveAccountingLinks(opts.settings, opts.ledgers)
+    : {
+        apAccountCode: opts.settings?.accountingLinks?.apAccountCode || '2000',
+        vendorAdvanceAccountCode: opts.settings?.accountingLinks?.vendorAdvanceAccountCode || '1200',
+        staffAdvanceAccountCode: opts.settings?.accountingLinks?.staffAdvanceAccountCode || '1300',
+        defaultBankCode: opts.settings?.accountingLinks?.defaultBankCode || '1010',
+        defaultTypeMappings: opts.settings?.accountingLinks?.defaultTypeMappings || {},
+      };
+  const bank = opts.bankAccountCode || links.defaultBankCode || '1010';
+  const expense = opts.expenseLedgerCode || '6040';
+
+  const custom = (opts.settings?.customTransactionTypes || []).find(
+    (t) => t.scope === 'expense' && t.id === entryType
+  );
+  if (custom) {
+    return {
+      ledgerCode: custom.drLedger || expense,
+      account: custom.crLedger || bank,
+    };
+  }
+
+  let base: { ledgerCode: string; account: string };
+  switch (entryType) {
+    case 'bill':
+      base = { ledgerCode: expense, account: links.apAccountCode };
+      break;
+    case 'bill_payment':
+      base = { ledgerCode: links.apAccountCode, account: bank };
+      break;
+    case 'vendor_advance':
+      base = { ledgerCode: links.vendorAdvanceAccountCode, account: bank };
+      break;
+    case 'apply_vendor_advance':
+      base = { ledgerCode: expense, account: links.vendorAdvanceAccountCode };
+      break;
+    case 'staff_advance':
+      base = { ledgerCode: links.staffAdvanceAccountCode, account: bank };
+      break;
+    case 'expense':
+    default:
+      base = { ledgerCode: expense, account: bank };
+      break;
+  }
+
+  const ov = links.defaultTypeMappings[entryType];
+  if (ov) {
+    return {
+      ledgerCode: ov.drLedger || base.ledgerCode,
+      account: ov.crLedger || base.account,
+    };
+  }
+  return base;
+}
+
 /**
- * QuickBooks Online style auto-mapping for Sales, Invoices, Payments & Client Advances.
+ * Automated double-entry mapping for Sales, Invoices, Payments & Client Advances.
  * SaleRecord always posts: DR s.account / CR s.ledgerCode.
  */
 export function getAutoSaleLedgers(
   entryType: SaleEntryType,
   bankAccountCode: string,
-  incomeLedgerCode: string
+  incomeLedgerCode: string,
+  settings?: ErpSettings,
+  ledgers?: LedgerAccount[]
 ): { account: string; ledgerCode: string } {
-  switch (entryType) {
-    case 'invoice':
-      return { account: '1100', ledgerCode: incomeLedgerCode || '4010' };
-    case 'payment':
-      return { account: bankAccountCode || '1010', ledgerCode: '1100' };
-    case 'client_advance':
-      return { account: bankAccountCode || '1010', ledgerCode: '2050' };
-    case 'apply_advance':
-      return { account: '2050', ledgerCode: incomeLedgerCode || '4010' };
-    case 'direct_sale':
-    default:
-      return { account: bankAccountCode || '1010', ledgerCode: incomeLedgerCode || '4010' };
-  }
+  return resolveAutoSaleLedgers(entryType, {
+    bankAccountCode,
+    incomeLedgerCode,
+    settings,
+    ledgers,
+  });
 }
 
 /**
- * QuickBooks Online style auto-mapping for Expenses, Vendor Bills, Vendor Advances & Staff Advances.
+ * Automated double-entry mapping for Expenses, Vendor Bills, Vendor Advances & Staff Advances.
  * ExpenseRecord always posts: DR e.ledgerCode / CR e.account.
  */
 export function getAutoExpenseLedgers(
   entryType: ExpenseEntryType,
   bankAccountCode: string,
-  expenseLedgerCode: string
+  expenseLedgerCode: string,
+  settings?: ErpSettings,
+  ledgers?: LedgerAccount[]
 ): { ledgerCode: string; account: string } {
-  switch (entryType) {
-    case 'bill':
-      return { ledgerCode: expenseLedgerCode || '6040', account: '2000' };
-    case 'bill_payment':
-      return { ledgerCode: '2000', account: bankAccountCode || '1010' };
-    case 'vendor_advance':
-      return { ledgerCode: '1200', account: bankAccountCode || '1010' };
-    case 'apply_vendor_advance':
-      return { ledgerCode: expenseLedgerCode || '5010', account: '1200' };
-    case 'staff_advance':
-      return { ledgerCode: '1300', account: bankAccountCode || '1010' };
-    case 'expense':
-    default:
-      return { ledgerCode: expenseLedgerCode || '6040', account: bankAccountCode || '1010' };
-  }
+  return resolveAutoExpenseLedgers(entryType, {
+    bankAccountCode,
+    expenseLedgerCode,
+    settings,
+    ledgers,
+  });
 }
 
 export function getSalePostingLines(s: SaleRecord): SplitAllocationLine[] {
@@ -396,7 +724,7 @@ export function computeProfitAndLoss(
       name: ledgerByCode.get(code)?.name || `Expense Account ${code}`,
       amount,
     };
-    if (code.startsWith('5')) {
+    if (ledgerByCode.get(code)?.parentCode === '5000' || code.startsWith('5')) {
       directCostLines.push(line);
     } else {
       operatingExpenseLines.push(line);
@@ -526,8 +854,11 @@ export interface ClientBalanceSummary {
 export function computeClientBalanceSummary(
   clientName: string,
   tasks: ComputedTask[],
-  sales: SaleRecord[]
+  sales: SaleRecord[],
+  accountingLinks?: AccountingLinkSettings
 ): ClientBalanceSummary {
+  const arCode = accountingLinks?.arAccountCode || '1100';
+  const advCode = accountingLinks?.clientAdvanceAccountCode || '2050';
   const target = clientName.trim().toLowerCase();
   const cSales = sales.filter((s) => s.client.trim().toLowerCase() === target);
   const cTasks = tasks.filter((t) => t.client.trim().toLowerCase() === target);
@@ -540,24 +871,22 @@ export function computeClientBalanceSummary(
   let totalDirectIncome = 0;
 
   for (const s of cSales) {
-    const amt = Number(s.amount) || 0;
-    if (s.entryType === 'invoice' || s.account === '1100') {
-      invoicedAr = roundMoney(invoicedAr + amt);
-    }
-    if (s.entryType === 'payment' || s.ledgerCode === '1100') {
-      paidAr = roundMoney(paidAr + amt);
-    }
-    if (s.entryType === 'client_advance' || s.ledgerCode === '2050') {
-      advReceived = roundMoney(advReceived + amt);
-    }
-    if (s.entryType === 'apply_advance' || s.account === '2050') {
-      advApplied = roundMoney(advApplied + amt);
-    }
+    const lines = getSalePostingLines(s);
+    const arDr = lines.filter((l) => l.ledgerCode === arCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+    const arCr = lines.filter((l) => l.ledgerCode === arCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+    const advCr = lines.filter((l) => l.ledgerCode === advCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+    const advDr = lines.filter((l) => l.ledgerCode === advCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+
+    invoicedAr = roundMoney(invoicedAr + (arDr > 0 ? arDr : s.entryType === 'invoice' ? s.amount : 0));
+    paidAr = roundMoney(paidAr + (arCr > 0 ? arCr : s.entryType === 'payment' ? s.amount : 0));
+    advReceived = roundMoney(advReceived + (advCr > 0 ? advCr : s.entryType === 'client_advance' ? s.amount : 0));
+    advApplied = roundMoney(advApplied + (advDr > 0 ? advDr : s.entryType === 'apply_advance' ? s.amount : 0));
+
     if (s.entryType !== 'invoice' && s.entryType !== 'apply_advance') {
-      totalCashReceived = roundMoney(totalCashReceived + amt);
+      totalCashReceived = roundMoney(totalCashReceived + (Number(s.amount) || 0));
     }
     if (!s.entryType || s.entryType === 'direct_sale') {
-      totalDirectIncome = roundMoney(totalDirectIncome + amt);
+      totalDirectIncome = roundMoney(totalDirectIncome + (Number(s.amount) || 0));
     }
   }
 
@@ -584,8 +913,11 @@ export interface VendorBalanceSummary {
 
 export function computeVendorBalanceSummary(
   vendorName: string,
-  expenses: ExpenseRecord[]
+  expenses: ExpenseRecord[],
+  accountingLinks?: AccountingLinkSettings
 ): VendorBalanceSummary {
+  const apCode = accountingLinks?.apAccountCode || '2000';
+  const vAdvCode = accountingLinks?.vendorAdvanceAccountCode || '1200';
   const target = vendorName.trim().toLowerCase();
   const vExp = expenses.filter((e) => (e.vendor || '').trim().toLowerCase() === target);
 
@@ -597,24 +929,22 @@ export function computeVendorBalanceSummary(
   let totalPaid = 0;
 
   for (const e of vExp) {
-    const amt = Number(e.amount) || 0;
-    if (e.entryType === 'bill' || e.account === '2000') {
-      billedAp = roundMoney(billedAp + amt);
-    }
-    if (e.entryType === 'bill_payment' || e.ledgerCode === '2000') {
-      paidAp = roundMoney(paidAp + amt);
-    }
-    if (e.entryType === 'vendor_advance' || e.ledgerCode === '1200') {
-      advPaid = roundMoney(advPaid + amt);
-    }
-    if (e.entryType === 'apply_vendor_advance' || e.account === '1200') {
-      advSettled = roundMoney(advSettled + amt);
-    }
+    const lines = getExpensePostingLines(e);
+    const apCr = lines.filter((l) => l.ledgerCode === apCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+    const apDr = lines.filter((l) => l.ledgerCode === apCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+    const advDr = lines.filter((l) => l.ledgerCode === vAdvCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+    const advCr = lines.filter((l) => l.ledgerCode === vAdvCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+
+    billedAp = roundMoney(billedAp + (apCr > 0 ? apCr : e.entryType === 'bill' ? e.amount : 0));
+    paidAp = roundMoney(paidAp + (apDr > 0 ? apDr : e.entryType === 'bill_payment' ? e.amount : 0));
+    advPaid = roundMoney(advPaid + (advDr > 0 ? advDr : e.entryType === 'vendor_advance' ? e.amount : 0));
+    advSettled = roundMoney(advSettled + (advCr > 0 ? advCr : e.entryType === 'apply_vendor_advance' ? e.amount : 0));
+
     if (e.entryType !== 'bill_payment' && e.entryType !== 'vendor_advance') {
-      totalBilled = roundMoney(totalBilled + amt);
+      totalBilled = roundMoney(totalBilled + (Number(e.amount) || 0));
     }
     if (e.entryType !== 'bill' && e.entryType !== 'apply_vendor_advance') {
-      totalPaid = roundMoney(totalPaid + amt);
+      totalPaid = roundMoney(totalPaid + (Number(e.amount) || 0));
     }
   }
 
@@ -806,21 +1136,27 @@ function addAgingBucket(row: AgingRow, amount: number, daysOverdue: number) {
 export function computeARAgingReport(
   sales: SaleRecord[],
   asOfDate = getTodayISO(),
-  brand = 'ALL'
+  brand = 'ALL',
+  arAccountCode = '1100'
 ): AgingReport {
   const brandFilter = brand && brand !== 'ALL' ? brand : null;
-  const invoicesByClient = new Map<string, SaleRecord[]>();
+  const invoicesByClient = new Map<string, { sale: SaleRecord; openBasis: number }[]>();
   const paymentsByClient = new Map<string, number>();
 
   for (const s of sales) {
     if (brandFilter && s.brand !== brandFilter) continue;
     const key = s.client.trim() || 'Unknown Client';
-    if (s.entryType === 'invoice' || s.account === '1100') {
+    const lines = getSalePostingLines(s);
+    const arDr = lines.filter((l) => l.ledgerCode === arAccountCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+    const arCr = lines.filter((l) => l.ledgerCode === arAccountCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+
+    if (arDr > 0 || s.entryType === 'invoice') {
       const list = invoicesByClient.get(key) || [];
-      list.push(s);
+      list.push({ sale: s, openBasis: arDr > 0 ? arDr : s.amount });
       invoicesByClient.set(key, list);
-    } else if (s.entryType === 'payment' || s.ledgerCode === '1100') {
-      paymentsByClient.set(key, roundMoney((paymentsByClient.get(key) || 0) + s.amount));
+    }
+    if (arCr > 0 || s.entryType === 'payment') {
+      paymentsByClient.set(key, roundMoney((paymentsByClient.get(key) || 0) + (arCr > 0 ? arCr : s.amount)));
     }
   }
 
@@ -828,19 +1164,19 @@ export function computeARAgingReport(
   const totals = emptyAgingRow('TOTAL', 'All');
 
   for (const [client, invoices] of invoicesByClient.entries()) {
-    const sorted = [...invoices].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = [...invoices].sort((a, b) => a.sale.date.localeCompare(b.sale.date));
     let remainingCredit = paymentsByClient.get(client) || 0;
-    const row = emptyAgingRow(client, sorted[0]?.brand || 'All Brands');
+    const row = emptyAgingRow(client, sorted[0]?.sale.brand || 'All Brands');
 
-    for (const inv of sorted) {
-      let openAmt = inv.amount;
+    for (const item of sorted) {
+      let openAmt = item.openBasis;
       if (remainingCredit > 0) {
         const offset = Math.min(openAmt, remainingCredit);
         openAmt = roundMoney(openAmt - offset);
         remainingCredit = roundMoney(remainingCredit - offset);
       }
       if (openAmt > 0.01) {
-        const refDate = inv.dueDate || inv.date;
+        const refDate = item.sale.dueDate || item.sale.date;
         const overdue = daysBetween(refDate, asOfDate);
         addAgingBucket(row, openAmt, overdue);
       }
@@ -864,21 +1200,27 @@ export function computeARAgingReport(
 export function computeAPAgingReport(
   expenses: ExpenseRecord[],
   asOfDate = getTodayISO(),
-  brand = 'ALL'
+  brand = 'ALL',
+  apAccountCode = '2000'
 ): AgingReport {
   const brandFilter = brand && brand !== 'ALL' ? brand : null;
-  const billsByVendor = new Map<string, ExpenseRecord[]>();
+  const billsByVendor = new Map<string, { expense: ExpenseRecord; openBasis: number }[]>();
   const paymentsByVendor = new Map<string, number>();
 
   for (const e of expenses) {
     if (brandFilter && e.brand !== brandFilter) continue;
     const key = (e.vendor || e.title).trim() || 'Unknown Vendor';
-    if (e.entryType === 'bill' || e.account === '2000') {
+    const lines = getExpensePostingLines(e);
+    const apCr = lines.filter((l) => l.ledgerCode === apAccountCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
+    const apDr = lines.filter((l) => l.ledgerCode === apAccountCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
+
+    if (apCr > 0 || e.entryType === 'bill') {
       const list = billsByVendor.get(key) || [];
-      list.push(e);
+      list.push({ expense: e, openBasis: apCr > 0 ? apCr : e.amount });
       billsByVendor.set(key, list);
-    } else if (e.entryType === 'bill_payment' || e.ledgerCode === '2000') {
-      paymentsByVendor.set(key, roundMoney((paymentsByVendor.get(key) || 0) + e.amount));
+    }
+    if (apDr > 0 || e.entryType === 'bill_payment') {
+      paymentsByVendor.set(key, roundMoney((paymentsByVendor.get(key) || 0) + (apDr > 0 ? apDr : e.amount)));
     }
   }
 
@@ -886,19 +1228,19 @@ export function computeAPAgingReport(
   const totals = emptyAgingRow('TOTAL', 'All');
 
   for (const [vendor, bills] of billsByVendor.entries()) {
-    const sorted = [...bills].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = [...bills].sort((a, b) => a.expense.date.localeCompare(b.expense.date));
     let remainingDebit = paymentsByVendor.get(vendor) || 0;
-    const row = emptyAgingRow(vendor, sorted[0]?.brand || 'All Brands');
+    const row = emptyAgingRow(vendor, sorted[0]?.expense.brand || 'All Brands');
 
-    for (const bill of sorted) {
-      let openAmt = bill.amount;
+    for (const item of sorted) {
+      let openAmt = item.openBasis;
       if (remainingDebit > 0) {
         const offset = Math.min(openAmt, remainingDebit);
         openAmt = roundMoney(openAmt - offset);
         remainingDebit = roundMoney(remainingDebit - offset);
       }
       if (openAmt > 0.01) {
-        const refDate = bill.dueDate || bill.date;
+        const refDate = item.expense.dueDate || item.expense.date;
         const overdue = daysBetween(refDate, asOfDate);
         addAgingBucket(row, openAmt, overdue);
       }
@@ -1169,6 +1511,20 @@ export function computePayrollPreview(
   const monthAdvances = expenses.filter(
     (e) => e.entryType === 'staff_advance' && (e.date || '').startsWith(month)
   );
+  const remainingAdvanceById = new Map<string, number>(
+    monthAdvances.map((adv) => [adv.id, Math.max(0, roundMoney(Number(adv.amount) || 0))])
+  );
+
+  const doesAdvanceMatchEmployee = (adv: ExpenseRecord, emp: EmployeeRecord): boolean => {
+    const hay = `${adv.vendor || ''} ${adv.title || ''}`.toLowerCase();
+    const explicitEmpTokens = hay.match(/\b[a-z]{2,6}-\d{2,4}\b/g);
+    const empCode = emp.empNo.toLowerCase();
+    if (explicitEmpTokens && explicitEmpTokens.length > 0) {
+      return explicitEmpTokens.includes(empCode);
+    }
+    const empName = emp.name.trim().toLowerCase();
+    return Boolean(empName && hay.includes(empName));
+  };
 
   const lines: PayrollSlipLine[] = targetEmployees.map((emp) => {
     const empAtt = monthAttendance.filter((a) => a.employeeId === emp.id);
@@ -1199,15 +1555,18 @@ export function computePayrollPreview(
     const epfEmployer = emp.epfEligible ? roundMoney((emp.basicSalary * epfErPct) / 100) : 0;
     const etfEmployer = emp.epfEligible ? roundMoney((emp.basicSalary * etfErPct) / 100) : 0;
 
-    const advanceDeduction = roundMoney(
-      monthAdvances
-        .filter((adv) => {
-          const hay = `${adv.vendor || ''} ${adv.title}`.toLowerCase();
-          return hay.includes(emp.name.toLowerCase()) || hay.includes(emp.empNo.toLowerCase());
-        })
-        .reduce((sum, adv) => sum + adv.amount, 0)
-    );
-
+    const maxDeductible = Math.max(0, roundMoney(grossSalary - epfEmployee));
+    let advanceDeduction = 0;
+    for (const adv of monthAdvances) {
+      const remAdv = remainingAdvanceById.get(adv.id) || 0;
+      if (remAdv <= 0 || advanceDeduction >= maxDeductible) continue;
+      if (!doesAdvanceMatchEmployee(adv, emp)) continue;
+      const take = roundMoney(Math.min(remAdv, maxDeductible - advanceDeduction));
+      if (take > 0) {
+        advanceDeduction = roundMoney(advanceDeduction + take);
+        remainingAdvanceById.set(adv.id, roundMoney(remAdv - take));
+      }
+    }
     const netSalary = roundMoney(Math.max(0, grossSalary - epfEmployee - advanceDeduction));
 
     return {
@@ -1246,6 +1605,173 @@ export function computePayrollPreview(
   };
 }
 
+export type PayrollSettlementMode = 'direct_bank' | 'accrued_payable';
+
+export interface PayrollPostingPlan {
+  splitLines: SplitAllocationLine[];
+  totalDebit: number;
+  totalCredit: number;
+  salaryExpenseCode: string;
+  otExpenseCode: string;
+  epfEmployerExpenseCode: string;
+  etfEmployerExpenseCode: string;
+  epfPayableCode: string;
+  etfPayableCode: string;
+  staffAdvanceCode: string;
+  netSettlementCode: string;
+}
+
+export function buildPayrollPostingLines(
+  run: PayrollRun,
+  opts: {
+    mode?: PayrollSettlementMode;
+    bankAccountCode?: string;
+    brandDef?: BrandDefinition;
+    settings?: ErpSettings;
+    ledgers: LedgerAccount[];
+  }
+): PayrollPostingPlan {
+  const mode = opts.mode || 'direct_bank';
+  const links = resolveAccountingLinks(opts.settings, opts.ledgers);
+  const byCode = new Map(opts.ledgers.map((l) => [l.code, l]));
+
+  const defaultBrandSalary =
+    opts.brandDef?.defaultSalaryLedger && byCode.has(opts.brandDef.defaultSalaryLedger)
+      ? opts.brandDef.defaultSalaryLedger
+      : run.brand === 'Hire Now Lanka'
+      ? links.manpowerWagesExpenseCode
+      : links.salariesExpenseCode;
+
+  const otExpenseCode =
+    opts.brandDef?.defaultOtLedger && byCode.has(opts.brandDef.defaultOtLedger)
+      ? opts.brandDef.defaultOtLedger
+      : links.otExpenseCode;
+
+  const epfEmployerExpenseCode = links.epfEmployerExpenseCode;
+  const etfEmployerExpenseCode = links.etfEmployerExpenseCode;
+  const epfPayableCode = links.epfPayableCode;
+  const etfPayableCode = links.etfPayableCode;
+  const staffAdvanceCode = links.staffAdvanceAccountCode;
+  const netSettlementCode =
+    mode === 'accrued_payable'
+      ? links.salariesPayableCode
+      : (opts.bankAccountCode && byCode.has(opts.bankAccountCode)
+          ? opts.bankAccountCode
+          : opts.brandDef?.defaultBankLedger && byCode.has(opts.brandDef.defaultBankLedger)
+          ? opts.brandDef.defaultBankLedger
+          : links.defaultBankCode);
+
+  const lines: SplitAllocationLine[] = [];
+  const basicAndAllow = roundMoney(run.totalBasic + run.totalAllowances);
+  const otPay = roundMoney(run.totalOtPay || 0);
+  const epfEmp = roundMoney(run.totalEpfEmployee || 0);
+  const epfEr = roundMoney(run.totalEpfEmployer || 0);
+  const etfEr = roundMoney(run.totalEtfEmployer || 0);
+  const advDed = roundMoney(run.totalAdvanceDeduction || 0);
+  let netPay = roundMoney(run.totalNetPay || 0);
+
+  if (basicAndAllow > 0) {
+    lines.push({
+      ledgerCode: defaultBrandSalary,
+      side: 'DR',
+      amount: basicAndAllow,
+      memo: `Basic Salaries & Allowances (${run.month} · ${run.brand})`,
+    });
+  }
+  if (otPay > 0) {
+    lines.push({
+      ledgerCode: otExpenseCode,
+      side: 'DR',
+      amount: otPay,
+      memo: `Overtime (OT) Pay (${run.month} · ${run.brand})`,
+    });
+  }
+  if (epfEr > 0) {
+    lines.push({
+      ledgerCode: epfEmployerExpenseCode,
+      side: 'DR',
+      amount: epfEr,
+      memo: `Employer EPF 12% Contribution (${run.month})`,
+    });
+  }
+  if (etfEr > 0) {
+    lines.push({
+      ledgerCode: etfEmployerExpenseCode,
+      side: 'DR',
+      amount: etfEr,
+      memo: `Employer ETF 3% Contribution (${run.month})`,
+    });
+  }
+
+  const totalEpfPayable = roundMoney(epfEmp + epfEr);
+  if (totalEpfPayable > 0) {
+    lines.push({
+      ledgerCode: epfPayableCode,
+      side: 'CR',
+      amount: totalEpfPayable,
+      memo: `EPF Payable (8% Employee + 12% Employer · ${run.month})`,
+    });
+  }
+  if (etfEr > 0) {
+    lines.push({
+      ledgerCode: etfPayableCode,
+      side: 'CR',
+      amount: etfEr,
+      memo: `ETF Payable (3% Employer · ${run.month})`,
+    });
+  }
+  if (advDed > 0) {
+    lines.push({
+      ledgerCode: staffAdvanceCode,
+      side: 'CR',
+      amount: advDed,
+      memo: `Staff Salary Advance Recovery (${run.month})`,
+    });
+  }
+
+  const totalDr = roundMoney(basicAndAllow + otPay + epfEr + etfEr);
+  const crBeforeNet = roundMoney(totalEpfPayable + etfEr + advDed);
+  const expectedNet = roundMoney(totalDr - crBeforeNet);
+  if (Math.abs(expectedNet - netPay) > 0 && Math.abs(expectedNet - netPay) <= 0.05) {
+    netPay = expectedNet;
+  }
+
+  if (netPay > 0) {
+    lines.push({
+      ledgerCode: netSettlementCode,
+      side: 'CR',
+      amount: netPay,
+      memo:
+        mode === 'accrued_payable'
+          ? `Net Salaries Payable Accrued (${run.month} · ${run.brand})`
+          : `Net Salary Bank/Cash Disbursement (${run.month} · ${run.brand})`,
+    });
+  } else if (totalDr > crBeforeNet) {
+    // Handle edge case where rounding left residual credit needed
+    lines.push({
+      ledgerCode: netSettlementCode,
+      side: 'CR',
+      amount: roundMoney(totalDr - crBeforeNet),
+      memo: `Net Salary Rounding Settlement (${run.month})`,
+    });
+  }
+
+  const check = validateBalancedSplits(lines);
+  return {
+    splitLines: lines,
+    totalDebit: check.totalDebits,
+    totalCredit: check.totalCredits,
+    salaryExpenseCode: defaultBrandSalary,
+    otExpenseCode,
+    epfEmployerExpenseCode,
+    etfEmployerExpenseCode,
+    epfPayableCode,
+    etfPayableCode,
+    staffAdvanceCode,
+    netSettlementCode,
+  };
+}
+
 export interface ReconciliationSummary {
   openingBalance: number;
   bookBalance: number;
@@ -1256,6 +1782,18 @@ export interface ReconciliationSummary {
   unclearedSales: SaleRecord[];
   unclearedExpenses: ExpenseRecord[];
   tickedCount: number;
+}
+
+export function getRecordAccountMovement(
+  lines: SplitAllocationLine[],
+  accountCode: string
+): number {
+  let net = 0;
+  for (const ln of lines) {
+    if (ln.ledgerCode !== accountCode) continue;
+    net = roundMoney(net + (ln.side === 'DR' ? Number(ln.amount) || 0 : -(Number(ln.amount) || 0)));
+  }
+  return net;
 }
 
 export function computeReconciliationSummary(
@@ -1279,21 +1817,18 @@ export function computeReconciliationSummary(
 
   let journalNet = 0;
   for (const j of journals) {
-    for (const ln of getJournalPostingLines(j)) {
-      if (ln.ledgerCode !== accountCode) continue;
-      journalNet = roundMoney(journalNet + (ln.side === 'DR' ? ln.amount : -ln.amount));
-    }
+    journalNet = roundMoney(journalNet + getRecordAccountMovement(getJournalPostingLines(j), accountCode));
   }
 
-  const clearedSalesTotal = accountSales
+  const clearedSalesNet = accountSales
     .filter((s) => s.reconciled === 1 || s.reconciled === 2)
-    .reduce((acc, s) => acc + s.amount, 0);
-  const clearedExpensesTotal = accountExpenses
+    .reduce((acc, s) => roundMoney(acc + getRecordAccountMovement(getSalePostingLines(s), accountCode)), 0);
+  const clearedExpensesNet = accountExpenses
     .filter((e) => e.reconciled === 1 || e.reconciled === 2)
-    .reduce((acc, e) => acc + e.amount, 0);
+    .reduce((acc, e) => roundMoney(acc + getRecordAccountMovement(getExpensePostingLines(e), accountCode)), 0);
 
   const clearedBalance = roundMoney(
-    openingBalance + journalNet + clearedSalesTotal - clearedExpensesTotal
+    openingBalance + journalNet + clearedSalesNet + clearedExpensesNet
   );
   const safeStatement = Number.isFinite(statementBalance) ? statementBalance : 0;
   const variance = roundMoney(safeStatement - clearedBalance);
@@ -1327,32 +1862,69 @@ export interface MonthlyCashFlowPoint {
 
 export function computeMonthlyCashFlow(
   sales: SaleRecord[],
-  expenses: ExpenseRecord[]
+  expenses: ExpenseRecord[],
+  journals: JournalEntry[] = [],
+  ledgers: LedgerAccount[] = []
 ): MonthlyCashFlowPoint[] {
   const buckets = new Map<string, { revenue: number; expenses: number }>();
 
-  for (const s of sales) {
-    if (s.entryType === 'payment' || s.entryType === 'client_advance') continue;
-    const key = (s.date || '').slice(0, 7);
-    if (!key) continue;
-    const prev = buckets.get(key) || { revenue: 0, expenses: 0 };
-    prev.revenue = roundMoney(prev.revenue + s.amount);
-    buckets.set(key, prev);
-  }
+  if (ledgers.length > 0) {
+    const ledgerByCode = new Map(ledgers.map((l) => [l.code, l]));
+    const applyLine = (date: string, code: string, side: 'DR' | 'CR', amt: number) => {
+      const key = (date || '').slice(0, 7);
+      if (!key) return;
+      const cat = ledgerByCode.get(code)?.category;
+      const isInc = cat === 'Income' || (!cat && code.startsWith('4'));
+      const isExp = cat === 'Expense' || (!cat && (code.startsWith('5') || code.startsWith('6')));
+      if (!isInc && !isExp) return;
+      const prev = buckets.get(key) || { revenue: 0, expenses: 0 };
+      if (isInc) {
+        prev.revenue = roundMoney(prev.revenue + (side === 'CR' ? amt : -amt));
+      } else if (isExp) {
+        prev.expenses = roundMoney(prev.expenses + (side === 'DR' ? amt : -amt));
+      }
+      buckets.set(key, prev);
+    };
 
-  for (const e of expenses) {
-    if (
-      e.entryType === 'bill_payment' ||
-      e.entryType === 'vendor_advance' ||
-      e.entryType === 'staff_advance'
-    ) {
-      continue;
+    for (const s of sales) {
+      for (const ln of getSalePostingLines(s)) {
+        applyLine(s.date, ln.ledgerCode, ln.side, Number(ln.amount) || 0);
+      }
     }
-    const key = (e.date || '').slice(0, 7);
-    if (!key) continue;
-    const prev = buckets.get(key) || { revenue: 0, expenses: 0 };
-    prev.expenses = roundMoney(prev.expenses + e.amount);
-    buckets.set(key, prev);
+    for (const e of expenses) {
+      for (const ln of getExpensePostingLines(e)) {
+        applyLine(e.date, ln.ledgerCode, ln.side, Number(ln.amount) || 0);
+      }
+    }
+    for (const j of journals) {
+      for (const ln of getJournalPostingLines(j)) {
+        applyLine(j.date, ln.ledgerCode, ln.side, Number(ln.amount) || 0);
+      }
+    }
+  } else {
+    for (const s of sales) {
+      if (s.entryType === 'payment' || s.entryType === 'client_advance') continue;
+      const key = (s.date || '').slice(0, 7);
+      if (!key) continue;
+      const prev = buckets.get(key) || { revenue: 0, expenses: 0 };
+      prev.revenue = roundMoney(prev.revenue + s.amount);
+      buckets.set(key, prev);
+    }
+
+    for (const e of expenses) {
+      if (
+        e.entryType === 'bill_payment' ||
+        e.entryType === 'vendor_advance' ||
+        e.entryType === 'staff_advance'
+      ) {
+        continue;
+      }
+      const key = (e.date || '').slice(0, 7);
+      if (!key) continue;
+      const prev = buckets.get(key) || { revenue: 0, expenses: 0 };
+      prev.expenses = roundMoney(prev.expenses + e.amount);
+      buckets.set(key, prev);
+    }
   }
 
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

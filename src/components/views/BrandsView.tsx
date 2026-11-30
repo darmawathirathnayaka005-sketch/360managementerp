@@ -8,17 +8,19 @@ import type {
   ComputedTask,
   EmployeeRecord,
   ExpenseRecord,
+  JournalEntry,
   Language,
   ModuleId,
   SaleRecord,
 } from '../../types/erp';
-import { formatLKR } from '../../utils/accounting';
+import { computeProfitAndLoss, formatLKR } from '../../utils/accounting';
 
 interface BrandsViewProps {
   brands: BrandDefinition[];
   allowedBrands: BrandName[];
   sales: SaleRecord[];
   expenses: ExpenseRecord[];
+  journals: JournalEntry[];
   tasks: ComputedTask[];
   clients: ClientRecord[];
   employees: EmployeeRecord[];
@@ -34,6 +36,7 @@ export function BrandsView({
   allowedBrands,
   sales,
   expenses,
+  journals,
   tasks,
   clients,
   employees,
@@ -57,6 +60,8 @@ export function BrandsView({
   const [desc, setDesc] = useState('');
   const [defaultIncomeLedger, setDefaultIncomeLedger] = useState('4010');
   const [defaultExpenseLedger, setDefaultExpenseLedger] = useState('6010');
+  const [defaultSalaryLedger, setDefaultSalaryLedger] = useState('6010');
+  const [defaultOtLedger, setDefaultOtLedger] = useState('6012');
   const [workingDaysPerMonth, setWorkingDaysPerMonth] = useState('26');
   const [workingHoursPerDay, setWorkingHoursPerDay] = useState('8');
   const [otMultiplier, setOtMultiplier] = useState('1.5');
@@ -73,6 +78,8 @@ export function BrandsView({
     setDesc('');
     setDefaultIncomeLedger(incomeLedgers[0]?.code || '4010');
     setDefaultExpenseLedger(expenseLedgers[0]?.code || '6010');
+    setDefaultSalaryLedger('6010');
+    setDefaultOtLedger('6012');
     setWorkingDaysPerMonth('26');
     setWorkingHoursPerDay('8');
     setOtMultiplier('1.5');
@@ -91,6 +98,10 @@ export function BrandsView({
     setDesc(b.desc);
     setDefaultIncomeLedger(b.defaultIncomeLedger || '4010');
     setDefaultExpenseLedger(b.defaultExpenseLedger || '6010');
+    setDefaultSalaryLedger(
+      b.defaultSalaryLedger || (b.name === 'Hire Now Lanka' ? '5020' : '6010')
+    );
+    setDefaultOtLedger(b.defaultOtLedger || '6012');
     setWorkingDaysPerMonth(String(b.workingDaysPerMonth ?? 26));
     setWorkingHoursPerDay(String(b.workingHoursPerDay ?? 8));
     setOtMultiplier(String(b.otMultiplier ?? 1.5));
@@ -113,6 +124,8 @@ export function BrandsView({
       defaultIncomeLedger,
       defaultExpenseLedger,
       defaultBankLedger: editing?.defaultBankLedger || '1010',
+      defaultSalaryLedger,
+      defaultOtLedger,
       workingDaysPerMonth: parseInt(workingDaysPerMonth, 10) || 26,
       workingHoursPerDay: parseInt(workingHoursPerDay, 10) || 8,
       otMultiplier: parseFloat(otMultiplier) || 1.5,
@@ -148,21 +161,14 @@ export function BrandsView({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {visible.map((b) => {
-          const bSales = sales.filter((s) => s.brand === b.name && s.entryType !== 'payment' && s.entryType !== 'client_advance');
-          const bExpenses = expenses.filter(
-            (e) =>
-              e.brand === b.name &&
-              e.entryType !== 'bill_payment' &&
-              e.entryType !== 'vendor_advance' &&
-              e.entryType !== 'staff_advance'
-          );
+          const bPnl = computeProfitAndLoss(sales, expenses, journals, ledgers, { brand: b.name });
           const bTasks = tasks.filter((t) => t.brand === b.name);
           const bClients = clients.filter((c) => c.brand === b.name);
           const bStaff = employees.filter((emp) => emp.brand === b.name && emp.status === 'Active');
 
-          const rev = bSales.reduce((acc, s) => acc + s.amount, 0);
-          const exp = bExpenses.reduce((acc, e) => acc + e.amount, 0);
-          const net = rev - exp;
+          const rev = bPnl.totalIncome;
+          const exp = bPnl.totalExpenses;
+          const net = bPnl.netProfit;
           const activeCount = bTasks.filter((t) => t.status !== 'Completed').length;
           const receivable = bTasks.reduce((acc, t) => acc + t.balanceDue, 0);
 
@@ -392,6 +398,43 @@ export function BrandsView({
                     id="brdExp"
                     value={defaultExpenseLedger}
                     onChange={(e) => setDefaultExpenseLedger(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                  >
+                    {expenseLedgers.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.code} — {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="brdSal" className="block text-xs font-semibold text-slate-600 mb-1">
+                    Default Salary / Wages Ledger
+                  </label>
+                  <select
+                    id="brdSal"
+                    value={defaultSalaryLedger}
+                    onChange={(e) => setDefaultSalaryLedger(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                  >
+                    {expenseLedgers.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.code} — {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="brdOt" className="block text-xs font-semibold text-slate-600 mb-1">
+                    Default Overtime (OT) Ledger
+                  </label>
+                  <select
+                    id="brdOt"
+                    value={defaultOtLedger}
+                    onChange={(e) => setDefaultOtLedger(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
                   >
                     {expenseLedgers.map((l) => (

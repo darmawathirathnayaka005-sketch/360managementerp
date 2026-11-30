@@ -43,10 +43,12 @@ import {
 } from './r2';
 import {
   ensureSchema,
+  isRealTursoConfigured,
   isTursoConfigured,
   loadSnapshotFromTurso,
   mapDbUserRow,
   seedDefaultsIfEmpty,
+  seedLocalPreviewIfEmpty,
   tursoBatch,
   tursoExecute,
 } from './turso';
@@ -145,6 +147,28 @@ async function requireTursoSession(
   return { user, mode: 'turso' };
 }
 
+async function ensureBootstrapIfNeeded(): Promise<void> {
+  if (!isTursoConfigured()) return;
+  await seedLocalPreviewIfEmpty(hashPassword);
+
+  const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const envPass = process.env.ADMIN_PASSWORD || '';
+  if (isRealTursoConfigured() && envEmail && envPass.length >= 6) {
+    await ensureSchema();
+    const existing = await tursoExecute(`SELECT id FROM users LIMIT 1`);
+    if (existing.rows.length === 0) {
+      const uid = 'USR-ADMIN-01';
+      const name = (process.env.ADMIN_NAME || 'Administrator').trim().slice(0, 120);
+      await tursoExecute(
+        `INSERT OR IGNORE INTO users (id, name, email, role, brand, brandAccess, status, password, passwordHash, permissions)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [uid, name, envEmail, 'admin', 'All Brands', 'All Brands', 'Active', null, hashPassword(envPass), ALL_MODULE_IDS.join(',')]
+      );
+      await seedDefaultsIfEmpty(uid);
+    }
+  }
+}
+
 export async function handleApiRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   let pathname = url.pathname;
@@ -171,19 +195,14 @@ export async function handleApiRequest(req: Request): Promise<Response> {
     if (pathname === '/api/auth/status' && method === 'GET') {
       const configured = isTursoConfigured();
       const r2Configured = isR2Configured();
-      let needsAdminSetup = false;
       if (configured) {
         try {
-          await ensureSchema();
-          const res = await tursoExecute(`SELECT id, password, passwordHash FROM users`);
-          needsAdminSetup =
-            res.rows.length === 0 ||
-            !res.rows.some((r) => Boolean(r.passwordHash || r.password));
+          await ensureBootstrapIfNeeded();
         } catch {
-          needsAdminSetup = false;
+          // ignore status bootstrap error
         }
       }
-      return jsonResponse({ tursoConfigured: configured, r2Configured, needsAdminSetup });
+      return jsonResponse({ tursoConfigured: configured, r2Configured, needsAdminSetup: false });
     }
 
     // 2. First-run Admin Claim Setup (only when Turso has no password-protected users yet)
@@ -245,7 +264,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       );
     }
 
-    // 3. Email + Password Sign In (Legacy portal flow backed by server-verified scrypt hashes)
+    // 3. Email + Password Sign In (Portal flow backed by server-verified scrypt hashes)
     if (pathname === '/api/auth/login' && method === 'POST') {
       if (!isTursoConfigured()) {
         return jsonResponse(
@@ -253,6 +272,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
           503
         );
       }
+      await ensureBootstrapIfNeeded();
       await ensureSchema();
       const body = await readJsonBody<{ email?: string; password?: string }>(req);
       const email = String(body?.email || '').trim().toLowerCase();
@@ -830,13 +850,56 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       }>(req);
       if (!body?.report) return jsonResponse({ error: 'Reconciliation report required.' }, 400);
       const r = { ...body.report, id: cleanId(body.report.id, 'REC') };
+      const saleIdSet = new Set(body.saleIds || []);
+      const expenseIdSet = new Set(body.expenseIds || []);
       const ops: { sql: string; args: unknown[] }[] = [];
-      for (const sid of body.saleIds || []) {
-        ops.push({ sql: `UPDATE sales SET reconciled = 2 WHERE id = ?`, args: [sid] });
+
+      if (saleIdSet.size > 0) {
+        const salesRows = await tursoExecute(`SELECT id, payloadJson FROM sales`);
+        for (const row of salesRows.rows) {
+          const sid = String(row.id || '');
+          if (!saleIdSet.has(sid)) continue;
+          let nextPayload: string | null = null;
+          if (typeof row.payloadJson === 'string' && row.payloadJson.trim()) {
+            try {
+              const parsed = JSON.parse(row.payloadJson);
+              parsed.reconciled = 2;
+              nextPayload = JSON.stringify(parsed);
+            } catch {
+              nextPayload = null;
+            }
+          }
+          ops.push(
+            nextPayload
+              ? { sql: `UPDATE sales SET reconciled = ?, payloadJson = ? WHERE id = ?`, args: [2, nextPayload, sid] }
+              : { sql: `UPDATE sales SET reconciled = ? WHERE id = ?`, args: [2, sid] }
+          );
+        }
       }
-      for (const eid of body.expenseIds || []) {
-        ops.push({ sql: `UPDATE expenses SET reconciled = 2 WHERE id = ?`, args: [eid] });
+
+      if (expenseIdSet.size > 0) {
+        const expRows = await tursoExecute(`SELECT id, payloadJson FROM expenses`);
+        for (const row of expRows.rows) {
+          const eid = String(row.id || '');
+          if (!expenseIdSet.has(eid)) continue;
+          let nextPayload: string | null = null;
+          if (typeof row.payloadJson === 'string' && row.payloadJson.trim()) {
+            try {
+              const parsed = JSON.parse(row.payloadJson);
+              parsed.reconciled = 2;
+              nextPayload = JSON.stringify(parsed);
+            } catch {
+              nextPayload = null;
+            }
+          }
+          ops.push(
+            nextPayload
+              ? { sql: `UPDATE expenses SET reconciled = ?, payloadJson = ? WHERE id = ?`, args: [2, nextPayload, eid] }
+              : { sql: `UPDATE expenses SET reconciled = ? WHERE id = ?`, args: [2, eid] }
+          );
+        }
       }
+
       ops.push({
         sql: `INSERT OR REPLACE INTO reconciliation_reports (id, account, date, statementBalance, clearedBalance, payloadJson)
               VALUES (?,?,?,?,?,?)`,

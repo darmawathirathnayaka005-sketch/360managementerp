@@ -1,13 +1,22 @@
 import { useState } from 'react';
-import { Download, Pencil, Plus, Trash2, X } from 'lucide-react';
-import type { BrandName, BrandScope, ComputedLedger, LedgerAccount, LedgerCategory } from '../../types/erp';
-import { downloadCSV, formatLKR } from '../../utils/accounting';
+import { AlertTriangle, Download, Landmark, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import type {
+  BrandName,
+  BrandScope,
+  ComputedLedger,
+  ErpSettings,
+  LedgerAccount,
+  LedgerCategory,
+} from '../../types/erp';
+import { downloadCSV, formatLKR, getReconcilableLedgers } from '../../utils/accounting';
 
 interface LedgersViewProps {
   ledgers: ComputedLedger[];
   allowedBrands: BrandName[];
+  settings?: ErpSettings;
   onSaveLedger: (input: Omit<LedgerAccount, 'ownerId'> & { originalCode?: string }) => Promise<void>;
   onDeleteLedger: (code: string) => void;
+  onToggleReconcilable?: (code: string, include: boolean) => Promise<void>;
 }
 
 const CATEGORIES: LedgerCategory[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense'];
@@ -15,8 +24,10 @@ const CATEGORIES: LedgerCategory[] = ['Asset', 'Liability', 'Equity', 'Income', 
 export function LedgersView({
   ledgers,
   allowedBrands,
+  settings,
   onSaveLedger,
   onDeleteLedger,
+  onToggleReconcilable,
 }: LedgersViewProps) {
   const [catFilter, setCatFilter] = useState<'ALL' | LedgerCategory>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
@@ -28,6 +39,33 @@ export function LedgersView({
   const [brand, setBrand] = useState<BrandScope>('All Brands');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [parentCode, setParentCode] = useState('');
+  const [includeInRecon, setIncludeInRecon] = useState(false);
+
+  const reconcilableSet = new Set(getReconcilableLedgers(ledgers, settings).map((l) => l.code));
+  const ledgerByCode = new Map(ledgers.map((l) => [l.code, l]));
+
+  // Detect sub-ledgers whose category drifted from their parent account
+  const mismatchedChildren = ledgers.filter((l) => {
+    if (!l.parentCode) return false;
+    const parent = ledgerByCode.get(l.parentCode);
+    return Boolean(parent && parent.category !== l.category);
+  });
+
+  const handleSyncMismatchedCategories = async () => {
+    for (const child of mismatchedChildren) {
+      const parent = ledgerByCode.get(child.parentCode!);
+      if (!parent) continue;
+      await onSaveLedger({
+        originalCode: child.code,
+        code: child.code,
+        name: child.name,
+        category: parent.category,
+        brand: child.brand,
+        openingBalance: child.openingBalance,
+        parentCode: child.parentCode,
+      });
+    }
+  };
 
   const filtered = ledgers.filter((l) => catFilter === 'ALL' || l.category === catFilter);
   const mainLedgers = filtered.filter((l) => !l.parentCode);
@@ -39,10 +77,11 @@ export function LedgersView({
     setEditing(null);
     setCode('');
     setName('');
-    setCategory('Expense');
+    setCategory('Asset');
     setBrand('All Brands');
     setOpeningBalance('0');
     setParentCode('');
+    setIncludeInRecon(false);
     setModalOpen(true);
   };
 
@@ -54,21 +93,44 @@ export function LedgersView({
     setBrand(l.brand);
     setOpeningBalance(String(l.openingBalance));
     setParentCode(l.parentCode || '');
+    setIncludeInRecon(reconcilableSet.has(l.code));
     setModalOpen(true);
   };
 
+  const handleParentChange = (nextParentCode: string) => {
+    setParentCode(nextParentCode);
+    const parent = ledgerByCode.get(nextParentCode);
+    if (parent) {
+      setCategory(parent.category);
+      if (parent.code === '1000') {
+        setIncludeInRecon(true);
+      }
+    }
+  };
+
+  const selectedParent = parentCode ? ledgerByCode.get(parentCode) : undefined;
+  const resolvedCategory: LedgerCategory = selectedParent ? selectedParent.category : category;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim() || !name.trim()) return;
+    const cleanCode = code.trim();
+    if (!cleanCode || !name.trim()) return;
     await onSaveLedger({
       originalCode: editing?.code,
-      code: code.trim(),
+      code: cleanCode,
       name: name.trim(),
-      category,
+      category: resolvedCategory,
       brand,
       openingBalance: parseFloat(openingBalance) || 0,
       parentCode: parentCode || undefined,
     });
+    if (resolvedCategory === 'Asset' && onToggleReconcilable) {
+      const finalCode = editing ? editing.code : cleanCode.replace(/[^a-zA-Z0-9_-]/g, '');
+      const currentlyIncluded = reconcilableSet.has(finalCode);
+      if (includeInRecon !== currentlyIncluded) {
+        await onToggleReconcilable(finalCode, includeInRecon);
+      }
+    }
     setModalOpen(false);
   };
 
@@ -80,52 +142,110 @@ export function LedgersView({
     );
   };
 
-  const renderRow = (l: ComputedLedger, isSub: boolean) => (
-    <tr
-      key={l.code}
-      className={`${
-        isSub ? '' : 'bg-slate-50/60'
-      } hover:bg-slate-50`}
-    >
-      <td className={`py-3 px-4 ${isSub ? 'pl-10' : ''}`}>
-        <div className="flex items-center gap-2">
-          <span className="font-mono font-bold text-brand-600">{l.code}</span>
-          <span className={`${isSub ? 'font-medium' : 'font-bold'} text-slate-900`}>
-            {isSub ? `↳ ${l.name}` : l.name}
-          </span>
-        </div>
-        <div className="text-[11px] text-slate-400 mt-0.5">{l.brand}</div>
-      </td>
-      <td className="py-3 px-4 font-medium text-slate-600">{l.category}</td>
-      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
-        {formatLKR(l.openingBalance)}
-      </td>
-      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
-        {formatLKR(l.balance)}
-      </td>
-      <td className="py-3 px-4 text-right whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => openEdit(l)}
-          aria-label={`Edit ledger ${l.code}`}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-brand-600 hover:bg-slate-100 mr-1 cursor-pointer"
-        >
-          <Pencil className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onDeleteLedger(l.code)}
-          aria-label={`Delete ledger ${l.code}`}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-slate-100 cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </td>
-    </tr>
-  );
+  const renderRow = (l: ComputedLedger, isSub: boolean) => {
+    const parent = l.parentCode ? ledgerByCode.get(l.parentCode) : undefined;
+    const isMismatch = Boolean(parent && parent.category !== l.category);
+    const isRecon = reconcilableSet.has(l.code);
+
+    return (
+      <tr
+        key={l.code}
+        className={`${isSub ? '' : 'bg-slate-50/60'} hover:bg-slate-50`}
+      >
+        <td className={`py-3 px-4 ${isSub ? 'pl-10' : ''}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono font-bold text-brand-600">{l.code}</span>
+            <span className={`${isSub ? 'font-medium' : 'font-bold'} text-slate-900`}>
+              {isSub ? `↳ ${l.name}` : l.name}
+            </span>
+            {isRecon && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                <Landmark className="w-2.5 h-2.5" />
+                Bank Recon
+              </span>
+            )}
+            {isMismatch && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                Mismatch with parent ({parent?.category})
+              </span>
+            )}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">{l.brand}</div>
+        </td>
+        <td className="py-3 px-4 font-medium text-slate-600">{l.category}</td>
+        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
+          {formatLKR(l.openingBalance)}
+        </td>
+        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
+          {formatLKR(l.balance)}
+        </td>
+        <td className="py-3 px-4 text-right whitespace-nowrap">
+          {l.category === 'Asset' && onToggleReconcilable && (
+            <button
+              type="button"
+              onClick={() => void onToggleReconcilable(l.code, !isRecon)}
+              title={isRecon ? 'Remove from Bank Reconciliation' : 'Include in Bank Reconciliation'}
+              aria-label={`Toggle Bank Reconciliation for ${l.code}`}
+              className={`p-1.5 rounded-lg mr-1 cursor-pointer ${
+                isRecon
+                  ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100'
+                  : 'text-slate-400 hover:text-emerald-600 hover:bg-slate-100'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openEdit(l)}
+            aria-label={`Edit ledger ${l.code}`}
+            className="p-1.5 rounded-lg text-slate-500 hover:text-brand-600 hover:bg-slate-100 mr-1 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeleteLedger(l.code)}
+            aria-label={`Delete ledger ${l.code}`}
+            className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-slate-100 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="space-y-5">
+      {mismatchedChildren.length > 0 && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">
+                {mismatchedChildren.length} sub-ledger account(s) have a different category than their parent account
+              </div>
+              <div className="text-amber-700 mt-0.5">
+                Example: {mismatchedChildren[0].code} ({mismatchedChildren[0].name}) is marked as{' '}
+                {mismatchedChildren[0].category} under {mismatchedChildren[0].parentCode}. This affects Trial Balance, Balance Sheet &amp; Bank Reconciliation visibility.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSyncMismatchedCategories()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Sync Sub-Ledgers to Parent Category
+          </button>
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
           {(['ALL', ...CATEGORIES] as const).map((c) => (
@@ -216,6 +336,32 @@ export function LedgersView({
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div>
+                <label htmlFor="ldgParent" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Parent Account (Optional)
+                </label>
+                <select
+                  id="ldgParent"
+                  value={parentCode}
+                  onChange={(e) => handleParentChange(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                >
+                  <option value="">-- Main Control Account (No Parent) --</option>
+                  {ledgers
+                    .filter((l) => !l.parentCode && l.code !== code)
+                    .map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.code} — {l.name} ({l.category})
+                      </option>
+                    ))}
+                </select>
+                {selectedParent && (
+                  <p className="text-[11px] text-emerald-700 mt-1">
+                    Category inherits automatically from parent account ({selectedParent.category}).
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="ldgCode" className="block text-xs font-semibold text-slate-600 mb-1">
@@ -238,9 +384,10 @@ export function LedgersView({
                   </label>
                   <select
                     id="ldgCat"
-                    value={category}
+                    value={resolvedCategory}
+                    disabled={Boolean(selectedParent)}
                     onChange={(e) => setCategory(e.target.value as LedgerCategory)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 disabled:opacity-70"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -264,27 +411,6 @@ export function LedgersView({
                   placeholder="e.g. Nations Trust Bank — LKR"
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
                 />
-              </div>
-
-              <div>
-                <label htmlFor="ldgParent" className="block text-xs font-semibold text-slate-600 mb-1">
-                  Parent Account (Optional)
-                </label>
-                <select
-                  id="ldgParent"
-                  value={parentCode}
-                  onChange={(e) => setParentCode(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
-                >
-                  <option value="">-- Main Control Account (No Parent) --</option>
-                  {ledgers
-                    .filter((l) => !l.parentCode && l.code !== code)
-                    .map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.code} — {l.name}
-                      </option>
-                    ))}
-                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -321,6 +447,18 @@ export function LedgersView({
                   />
                 </div>
               </div>
+
+              {resolvedCategory === 'Asset' && onToggleReconcilable && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={includeInRecon}
+                    onChange={(e) => setIncludeInRecon(e.target.checked)}
+                    className="w-4 h-4 accent-brand-600"
+                  />
+                  <span>Include this account in Bank Reconciliation selector</span>
+                </label>
+              )}
 
               <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
                 <button

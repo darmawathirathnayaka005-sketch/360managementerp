@@ -57,9 +57,28 @@ export function getR2Config(): R2Config {
   };
 }
 
-export function isR2Configured(): boolean {
+function isNetlifyRuntime(): boolean {
+  return Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
+export function isRealR2Configured(): boolean {
   const cfg = getR2Config();
   return Boolean(cfg.endpoint && cfg.bucket && cfg.accessKeyId && cfg.secretAccessKey);
+}
+
+export function isR2Configured(): boolean {
+  return isNetlifyRuntime() ? isRealR2Configured() : true;
+}
+
+type MockR2Store = Map<string, { body: Buffer; contentType: string }>;
+
+function getMockR2Store(): MockR2Store {
+  const g = globalThis as typeof globalThis & { __360ErpMockR2?: MockR2Store };
+  if (!g.__360ErpMockR2) {
+    g.__360ErpMockR2 = new Map();
+    console.warn('[AI Studio] R2 credentials not set — using in-memory document vault fallback');
+  }
+  return g.__360ErpMockR2;
 }
 
 export function sanitizeFileName(rawName: string): { safeName: string; ext: string } {
@@ -239,12 +258,17 @@ export async function uploadObjectToR2(params: {
   body: Buffer;
   contentType: string;
 }): Promise<void> {
-  const config = getR2Config();
-  if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
-    throw new Error(
-      'Cloudflare R2 credentials (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are not configured.'
-    );
+  if (!isRealR2Configured()) {
+    if (isNetlifyRuntime()) {
+      throw new Error('Cloudflare R2 credentials are required in production.');
+    }
+    getMockR2Store().set(params.key, {
+      body: Buffer.from(params.body),
+      contentType: params.contentType,
+    });
+    return;
   }
+  const config = getR2Config();
   const signed = signR2Request({
     method: 'PUT',
     config,
@@ -267,10 +291,21 @@ export async function uploadObjectToR2(params: {
 export async function getObjectFromR2(
   key: string
 ): Promise<{ body: ArrayBuffer; contentType: string }> {
-  const config = getR2Config();
-  if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
-    throw new Error('Cloudflare R2 storage is not configured on the server.');
+  if (!isRealR2Configured()) {
+    if (isNetlifyRuntime()) {
+      throw new Error('Cloudflare R2 credentials are required in production.');
+    }
+    const entry = getMockR2Store().get(key);
+    if (!entry) {
+      throw new Error('Document file not found in session storage.');
+    }
+    const copy = new Uint8Array(entry.body).buffer;
+    return {
+      body: copy,
+      contentType: entry.contentType,
+    };
   }
+  const config = getR2Config();
   const signed = signR2Request({
     method: 'GET',
     config,
@@ -291,10 +326,14 @@ export async function getObjectFromR2(
 }
 
 export async function deleteObjectFromR2(key: string): Promise<void> {
-  const config = getR2Config();
-  if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
+  if (!isRealR2Configured()) {
+    if (isNetlifyRuntime()) {
+      throw new Error('Cloudflare R2 credentials are required in production.');
+    }
+    getMockR2Store().delete(key);
     return;
   }
+  const config = getR2Config();
   const signed = signR2Request({
     method: 'DELETE',
     config,

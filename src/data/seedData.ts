@@ -52,6 +52,7 @@ export function getDefaultChartOfAccounts(ownerId: string): LedgerAccount[] {
     { code: '5020', ownerId, name: 'Manpower Deployed Workforce Wages', category: 'Expense', brand: 'Hire Now Lanka', openingBalance: 0, parentCode: '5000' },
     { code: '6000', ownerId, name: 'Operating Expenses', category: 'Expense', brand: 'All Brands', openingBalance: 0 },
     { code: '6010', ownerId, name: 'Corporate Staff Payroll & Allowances', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
+    { code: '6012', ownerId, name: 'Overtime (OT) Pay Expense', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
     { code: '6015', ownerId, name: 'Employer EPF (12%) & ETF (3%) Expense', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
     { code: '6020', ownerId, name: 'Marketing & Digital Ads', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
     { code: '6030', ownerId, name: 'Cloud Hosting, Email & SaaS Subscriptions', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
@@ -89,6 +90,25 @@ export function getDefaultSettings(ownerId: string): ErpSettings {
     defaultPaymentTermsDays: 14,
     autoPostPayroll: true,
     autoCreateArOnInvoice: true,
+    accountingLinks: {
+      reconcilableAccounts: ['1010', '1020', '1030'],
+      arAccountCode: '1100',
+      vendorAdvanceAccountCode: '1200',
+      staffAdvanceAccountCode: '1300',
+      apAccountCode: '2000',
+      clientAdvanceAccountCode: '2050',
+      salariesExpenseCode: '6010',
+      manpowerWagesExpenseCode: '5020',
+      otExpenseCode: '6012',
+      epfEmployerExpenseCode: '6015',
+      etfEmployerExpenseCode: '6015',
+      epfPayableCode: '2100',
+      etfPayableCode: '2110',
+      salariesPayableCode: '2120',
+      defaultBankCode: '1010',
+      defaultTypeMappings: {},
+    },
+    customTransactionTypes: [],
   };
 }
 
@@ -653,7 +673,7 @@ export function createSeedData(ownerId = 'system-admin'): ERPDataSnapshot {
       {
         id: 'SADV-5105',
         ownerId,
-        title: 'Staff Salary Advance — HNL-001 Kasun Bandara',
+        title: 'Staff Salary Advance — HNL-060 Kasun Bandara',
         vendor: 'Kasun Bandara',
         brand: 'Hire Now Lanka',
         category: 'Payroll',

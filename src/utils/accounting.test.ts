@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCSVContent,
+  buildPayrollPostingLines,
   computeAPAgingReport,
   computeARAgingReport,
   computeBalanceSheet,
   computeGeneralLedgerDetail,
   computeLedgerBalances,
+  computeMonthlyCashFlow,
   computePayrollPreview,
   computeProfitAndLoss,
   computeReconciliationSummary,
@@ -15,7 +17,11 @@ import {
   computeUpcomingReminders,
   getAutoExpenseLedgers,
   getAutoSaleLedgers,
+  getReconcilableLedgers,
   isBrandAllowed,
+  resolveAccountingLinks,
+  resolveAutoExpenseLedgers,
+  resolveAutoSaleLedgers,
   validateBalancedSplits,
 } from './accounting';
 import type {
@@ -111,7 +117,7 @@ test('computeLedgerBalances applies double-entry postings accurately and keeps T
   assert.equal(tb.totalDebits, 1290000);
 });
 
-test('QBO auto-mapping handles Client Advances and Outward Vendor/Staff Advances without distorting P&L', () => {
+test('Automated double-entry mapping handles Client Advances and Outward Vendor/Staff Advances without distorting P&L', () => {
   const advSaleMap = getAutoSaleLedgers('client_advance', '1010', '4010');
   assert.deepEqual(advSaleMap, { account: '1010', ledgerCode: '2050' });
 
@@ -429,3 +435,354 @@ test('multi-account split transactions balance across Trial Balance, P&L, and Ba
   assert.equal(pnl.totalIncome, 250000);
 });
 
+test('getReconcilableLedgers prioritizes configured accounts and includes 1000 when it holds balance directly', () => {
+  const flatCashLedgers: LedgerAccount[] = [
+    { code: '1000', ownerId: 'u1', name: 'Cash & Equivalents', category: 'Asset', brand: 'All Brands', openingBalance: 111000 },
+    { code: '1100', ownerId: 'u1', name: 'Accounts Receivable', category: 'Asset', brand: 'All Brands', openingBalance: 0 },
+  ];
+  const detectedFlat = getReconcilableLedgers(flatCashLedgers);
+  assert.deepEqual(detectedFlat.map((l) => l.code), ['1000']);
+
+  const withChildren: LedgerAccount[] = [
+    ...flatCashLedgers,
+    { code: '1010', ownerId: 'u1', name: 'Commercial Bank', category: 'Asset', brand: 'All Brands', openingBalance: 50000, parentCode: '1000' },
+  ];
+  // 1000 still has direct openingBalance 111000, so both 1000 and 1010 are reconcilable
+  const detectedBoth = getReconcilableLedgers(withChildren);
+  assert.deepEqual(detectedBoth.map((l) => l.code), ['1000', '1010']);
+
+  const configuredSettings: ErpSettings = {
+    id: 'default',
+    ownerId: 'u1',
+    companyName: '360management',
+    currency: 'LKR',
+    defaultWorkingDaysPerMonth: 26,
+    defaultWorkingHoursPerDay: 8,
+    defaultOtMultiplier: 1.5,
+    epfEmployeePct: 8,
+    epfEmployerPct: 12,
+    etfEmployerPct: 3,
+    accountingLinks: {
+      reconcilableAccounts: ['1010'],
+    },
+  };
+  const explicit = getReconcilableLedgers(withChildren, configuredSettings);
+  assert.deepEqual(explicit.map((l) => l.code), ['1010']);
+});
+
+test('custom transaction types and settings defaultTypeMappings auto-suggest DR/CR and flow to P&L and Balance Sheet', () => {
+  const customSettings: ErpSettings = {
+    id: 'default',
+    ownerId: 'u1',
+    companyName: '360management',
+    currency: 'LKR',
+    defaultWorkingDaysPerMonth: 26,
+    defaultWorkingHoursPerDay: 8,
+    defaultOtMultiplier: 1.5,
+    epfEmployeePct: 8,
+    epfEmployerPct: 12,
+    etfEmployerPct: 3,
+    accountingLinks: {
+      defaultTypeMappings: {
+        invoice: { drLedger: '1100', crLedger: '4010' },
+      },
+    },
+    customTransactionTypes: [
+      {
+        id: 'custom_retainer_fee',
+        scope: 'sale',
+        label: 'Monthly Retainer Receipt',
+        drLedger: '1010',
+        crLedger: '4010',
+        isCashMovement: true,
+      },
+      {
+        id: 'custom_office_petty',
+        scope: 'expense',
+        label: 'Petty Cash Reimburse',
+        drLedger: '6010',
+        crLedger: '1010',
+        isCashMovement: true,
+      },
+    ],
+  };
+
+  const saleAuto = resolveAutoSaleLedgers('custom_retainer_fee', {
+    settings: customSettings,
+    ledgers: sampleLedgers,
+  });
+  assert.deepEqual(saleAuto, { account: '1010', ledgerCode: '4010' });
+
+  const expAuto = resolveAutoExpenseLedgers('custom_office_petty', {
+    settings: customSettings,
+    ledgers: sampleLedgers,
+  });
+  assert.deepEqual(expAuto, { ledgerCode: '6010', account: '1010' });
+
+  const customSale: SaleRecord = {
+    id: 'INV-CUST-1',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Custom Co',
+    entryType: 'custom_retainer_fee',
+    amount: 75000,
+    ...saleAuto,
+    method: 'Bank Transfer',
+    date: '2026-11-15',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const customExp: ExpenseRecord = {
+    id: 'EXP-CUST-1',
+    ownerId: 'u1',
+    title: 'Custom Petty',
+    brand: 'Ceynex',
+    category: 'Operational',
+    entryType: 'custom_office_petty',
+    amount: 15000,
+    ...expAuto,
+    method: 'Cash',
+    date: '2026-11-16',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+
+  const computed = computeLedgerBalances(sampleLedgers, [customSale], [customExp], []);
+  const tb = computeTrialBalance(computed);
+  const bs = computeBalanceSheet(computed);
+  const pnl = computeProfitAndLoss([customSale], [customExp], [], sampleLedgers);
+  assert.equal(tb.isBalanced, true);
+  assert.equal(bs.isBalanced, true);
+  assert.equal(pnl.totalIncome, 75000);
+  assert.equal(pnl.totalExpenses, 15000);
+});
+
+test('computeReconciliationSummary uses exact split-line cash movement rather than full voucher amount', () => {
+  const splitSale: SaleRecord = {
+    id: 'INV-SPLIT-REC',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Split Bank Client',
+    entryType: 'direct_sale',
+    amount: 300000,
+    account: '1010',
+    ledgerCode: '4010',
+    splitLines: [
+      { ledgerCode: '1010', side: 'DR', amount: 200000 },
+      { ledgerCode: '1100', side: 'DR', amount: 100000 },
+      { ledgerCode: '4010', side: 'CR', amount: 300000 },
+    ],
+    method: 'Bank Transfer',
+    date: '2026-11-12',
+    reconciled: 1,
+    creatorName: 'Admin',
+  };
+  const computed = computeLedgerBalances(sampleLedgers, [splitSale], [], []);
+  // Opening 1010 = 1,000,000; ticked bank line = +200,000 => cleared balance = 1,200,000
+  const recon = computeReconciliationSummary('1010', computed, [splitSale], [], [], 1200000);
+  assert.equal(recon.clearedBalance, 1200000);
+  assert.equal(recon.variance, 0);
+  assert.equal(recon.canFinish, true);
+});
+
+test('buildPayrollPostingLines balances Basic, OT (6012), EPF/ETF, and Staff Advances across direct_bank and accrued_payable modes', () => {
+  const payrollLedgers: LedgerAccount[] = [
+    ...sampleLedgers,
+    { code: '6012', ownerId: 'u1', name: 'Overtime Pay', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
+    { code: '6015', ownerId: 'u1', name: 'Employer EPF & ETF', category: 'Expense', brand: 'All Brands', openingBalance: 0, parentCode: '6000' },
+    { code: '2100', ownerId: 'u1', name: 'EPF Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+    { code: '2110', ownerId: 'u1', name: 'ETF Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+    { code: '2120', ownerId: 'u1', name: 'Salaries Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+  ];
+  const run = {
+    id: 'PR-2026-11-CYN',
+    ownerId: 'u1',
+    month: '2026-11',
+    brand: 'Ceynex',
+    generatedDate: '2026-11-30',
+    employeeCount: 1,
+    totalBasic: 100000,
+    totalAllowances: 20000,
+    totalOtPay: 10000,
+    totalGross: 130000,
+    totalEpfEmployee: 8000,
+    totalAdvanceDeduction: 15000,
+    totalNetPay: 107000,
+    totalEpfEmployer: 12000,
+    totalEtfEmployer: 3000,
+    postedToAccounting: false,
+    creatorName: 'Admin',
+    lines: [],
+  };
+
+  const directPlan = buildPayrollPostingLines(run, {
+    mode: 'direct_bank',
+    bankAccountCode: '1010',
+    ledgers: payrollLedgers,
+  });
+  assert.equal(directPlan.totalDebit, directPlan.totalCredit);
+  assert.equal(directPlan.otExpenseCode, '6012');
+  assert.equal(directPlan.netSettlementCode, '1010');
+
+  const accruedPlan = buildPayrollPostingLines(run, {
+    mode: 'accrued_payable',
+    ledgers: payrollLedgers,
+  });
+  assert.equal(accruedPlan.totalDebit, accruedPlan.totalCredit);
+  assert.equal(accruedPlan.netSettlementCode, '2120');
+
+  const jrn: JournalEntry = {
+    id: 'JRN-PR-1',
+    ownerId: 'u1',
+    date: '2026-11-30',
+    brand: 'Ceynex',
+    description: 'Payroll Accrual',
+    drLedger: accruedPlan.salaryExpenseCode,
+    crLedger: accruedPlan.netSettlementCode,
+    amount: accruedPlan.totalDebit,
+    splitLines: accruedPlan.splitLines,
+    creatorName: 'Admin',
+  };
+  const computed = computeLedgerBalances(payrollLedgers, [], [], [jrn]);
+  const byCode = Object.fromEntries(computed.map((l) => [l.code, l.balance]));
+  assert.equal(byCode['6010'], 120000);
+  assert.equal(byCode['6012'], 10000);
+  assert.equal(byCode['6015'], 15000);
+  assert.equal(byCode['2100'], 20000);
+  assert.equal(byCode['2110'], 3000);
+  assert.equal(byCode['2120'], 107000);
+  assert.equal(computeTrialBalance(computed).isBalanced, true);
+  assert.equal(computeBalanceSheet(computed).isBalanced, true);
+
+  const links = resolveAccountingLinks(undefined, payrollLedgers);
+  assert.equal(links.otExpenseCode, '6012');
+  assert.equal(links.salariesPayableCode, '2120');
+
+  const cf = computeMonthlyCashFlow([], [], [jrn], payrollLedgers);
+  assert.equal(cf.length, 1);
+  assert.equal(cf[0].expenses, 145000); // 120k + 10k OT + 15k EPF/ETF
+});
+
+test('computePayrollPreview never double-deducts a single staff_advance across multiple employees and settles 1300 to zero', () => {
+  const employees = [
+    {
+      id: 'EMP-HNL-001',
+      ownerId: 'u1',
+      empNo: 'HNL-001',
+      name: 'Tharindu Jayasinghe',
+      brand: 'Hire Now Lanka',
+      department: 'Ops',
+      designation: 'Operator',
+      employmentType: 'Manpower' as const,
+      basicSalary: 50000,
+      allowances: 5000,
+      otMultiplier: 1.5,
+      epfEligible: true,
+      joinDate: '2025-01-01',
+      status: 'Active' as const,
+    },
+    {
+      id: 'EMP-HNL-060',
+      ownerId: 'u1',
+      empNo: 'HNL-060',
+      name: 'Kasun Bandara',
+      brand: 'Hire Now Lanka',
+      department: 'Ops',
+      designation: 'Supervisor',
+      employmentType: 'Manpower' as const,
+      basicSalary: 60000,
+      allowances: 10000,
+      otMultiplier: 1.5,
+      epfEligible: true,
+      joinDate: '2025-01-01',
+      status: 'Active' as const,
+    },
+  ];
+  const advExpense: ExpenseRecord = {
+    id: 'SADV-TEST-1',
+    ownerId: 'u1',
+    // Even if title mentions HNL-001 while vendor says Kasun Bandara, only 10,000 total can ever be recovered
+    title: 'Staff Salary Advance — HNL-001 Kasun Bandara',
+    vendor: 'Kasun Bandara',
+    brand: 'Hire Now Lanka',
+    category: 'Payroll',
+    entryType: 'staff_advance',
+    amount: 10000,
+    account: '1030',
+    ledgerCode: '1300',
+    method: 'Cash',
+    date: '2026-11-10',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+
+  const settings: ErpSettings = {
+    id: 'default',
+    ownerId: 'u1',
+    companyName: '360management',
+    currency: 'LKR',
+    defaultWorkingDaysPerMonth: 26,
+    defaultWorkingHoursPerDay: 8,
+    defaultOtMultiplier: 1.5,
+    epfEmployeePct: 8,
+    epfEmployerPct: 12,
+    etfEmployerPct: 3,
+  };
+
+  const preview = computePayrollPreview(
+    employees,
+    [],
+    '2026-11',
+    'Hire Now Lanka',
+    undefined,
+    settings,
+    [advExpense]
+  );
+  assert.equal(preview.totalAdvanceDeduction, 10000);
+
+  const ledgers: LedgerAccount[] = [
+    ...sampleLedgers,
+    { code: '5020', ownerId: 'u1', name: 'Manpower Wages', category: 'Expense', brand: 'Hire Now Lanka', openingBalance: 0 },
+    { code: '6012', ownerId: 'u1', name: 'OT Expense', category: 'Expense', brand: 'All Brands', openingBalance: 0 },
+    { code: '6015', ownerId: 'u1', name: 'EPF/ETF Employer', category: 'Expense', brand: 'All Brands', openingBalance: 0 },
+    { code: '2100', ownerId: 'u1', name: 'EPF Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+    { code: '2110', ownerId: 'u1', name: 'ETF Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+    { code: '2120', ownerId: 'u1', name: 'Salaries Payable', category: 'Liability', brand: 'All Brands', openingBalance: 0 },
+  ];
+  const run = {
+    id: 'PR-2026-11-HNL',
+    ownerId: 'u1',
+    month: '2026-11',
+    brand: 'Hire Now Lanka',
+    generatedDate: '2026-11-30',
+    employeeCount: 2,
+    totalBasic: preview.totalBasic,
+    totalAllowances: preview.totalAllowances,
+    totalOtPay: preview.totalOtPay,
+    totalGross: preview.totalGross,
+    totalEpfEmployee: preview.totalEpfEmployee,
+    totalAdvanceDeduction: preview.totalAdvanceDeduction,
+    totalNetPay: preview.totalNetPay,
+    totalEpfEmployer: preview.totalEpfEmployer,
+    totalEtfEmployer: preview.totalEtfEmployer,
+    postedToAccounting: false,
+    creatorName: 'Admin',
+    lines: preview.lines,
+  };
+  const plan = buildPayrollPostingLines(run, { mode: 'accrued_payable', ledgers });
+  const jrn: JournalEntry = {
+    id: 'JRN-PR-HNL',
+    ownerId: 'u1',
+    date: '2026-11-30',
+    brand: 'Hire Now Lanka',
+    description: 'HNL Payroll',
+    drLedger: plan.salaryExpenseCode,
+    crLedger: plan.netSettlementCode,
+    amount: plan.totalDebit,
+    splitLines: plan.splitLines,
+    creatorName: 'Admin',
+  };
+  const computed = computeLedgerBalances(ledgers, [], [advExpense], [jrn]);
+  const staffAdvBalance = computed.find((l) => l.code === '1300')?.balance;
+  assert.equal(staffAdvBalance, 0);
+});

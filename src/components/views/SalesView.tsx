@@ -1,22 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import type {
+  BrandDefinition,
   BrandName,
   ClientRecord,
   ComputedLedger,
   ComputedTask,
   ErpSettings,
+  ModuleId,
   PaymentMethod,
   SaleEntryType,
   SaleRecord,
   SplitAllocationLine,
 } from '../../types/erp';
-import { PAYMENT_METHODS, SALE_ENTRY_TYPES } from '../../types/erp';
+import { PAYMENT_METHODS } from '../../types/erp';
 import {
   downloadCSV,
   formatLKR,
-  getAutoSaleLedgers,
+  getAllSaleTransactionTypes,
   getTodayISO,
+  resolveAccountingLinks,
+  resolveAutoSaleLedgers,
   validateBalancedSplits,
 } from '../../utils/accounting';
 import { downloadVoucherDocument } from '../../utils/documentDownload';
@@ -27,10 +31,12 @@ interface SalesViewProps {
   ledgers: ComputedLedger[];
   tasks: ComputedTask[];
   clients: ClientRecord[];
+  brands?: BrandDefinition[];
   allowedBrands: BrandName[];
   settings?: ErpSettings;
   prefillTask: ComputedTask | null;
   onClearPrefillTask: () => void;
+  onNavigate?: (tab: ModuleId) => void;
   onSaveSale: (
     input: Omit<SaleRecord, 'id' | 'ownerId' | 'reconciled' | 'creatorName'> & { id?: string }
   ) => Promise<void>;
@@ -43,10 +49,12 @@ export function SalesView({
   ledgers,
   tasks,
   clients,
+  brands = [],
   allowedBrands,
   settings,
   prefillTask,
   onClearPrefillTask,
+  onNavigate,
   onSaveSale,
   onDeleteSale,
   onPrintSale,
@@ -56,13 +64,26 @@ export function SalesView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<SaleRecord | null>(null);
 
-  const drCandidateLedgers = ledgers.filter((l) => l.category === 'Asset' || l.category === 'Liability');
-  const crCandidateLedgers = ledgers.filter(
-    (l) => l.category === 'Income' || l.category === 'Asset' || l.category === 'Liability'
-  );
+  const links = resolveAccountingLinks(settings, ledgers);
+  const saleTypeOptions = getAllSaleTransactionTypes(settings);
+  const defaultBank = links.defaultBankCode || '1010';
+  const defaultBrandName = allowedBrands[0] || 'Ceynex';
+
+  const getBrandDefaults = (brandName: string) => {
+    const b = brands.find((item) => item.name === brandName);
+    return {
+      bank: b?.defaultBankLedger || defaultBank,
+      income: b?.defaultIncomeLedger || '4010',
+    };
+  };
+
+  const isRecommendedDr = (l: ComputedLedger) =>
+    l.category === 'Asset' || l.category === 'Liability';
+  const isRecommendedCr = (l: ComputedLedger) =>
+    l.category === 'Income' || l.category === 'Asset' || l.category === 'Liability';
 
   const [entryType, setEntryType] = useState<SaleEntryType>('direct_sale');
-  const [brand, setBrand] = useState<BrandName>(allowedBrands[0] || 'Ceynex');
+  const [brand, setBrand] = useState<BrandName>(defaultBrandName);
   const [client, setClient] = useState('');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -70,7 +91,7 @@ export function SalesView({
   const [dueDate, setDueDate] = useState('');
   const [invoiceRef, setInvoiceRef] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('Bank Transfer');
-  const [account, setAccount] = useState('1010');
+  const [account, setAccount] = useState(defaultBank);
   const [ledgerCode, setLedgerCode] = useState('4010');
   const [taskId, setTaskId] = useState('');
   const [assetSearch, setAssetSearch] = useState('');
@@ -79,8 +100,19 @@ export function SalesView({
   const [splitLines, setSplitLines] = useState<SplitAllocationLine[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const applyAutoMapping = (nextType: SaleEntryType, currentBank = '1010', currentInc = '4010') => {
-    const mapped = getAutoSaleLedgers(nextType, currentBank, currentInc);
+  const applyAutoMapping = (
+    nextType: SaleEntryType,
+    targetBrand = brand,
+    currentBank?: string,
+    currentInc?: string
+  ) => {
+    const bDefs = getBrandDefaults(targetBrand);
+    const mapped = resolveAutoSaleLedgers(nextType, {
+      bankAccountCode: currentBank || bDefs.bank,
+      incomeLedgerCode: currentInc || bDefs.income,
+      settings,
+      ledgers,
+    });
     setAccount(mapped.account);
     setLedgerCode(mapped.ledgerCode);
   };
@@ -97,7 +129,7 @@ export function SalesView({
       setDueDate('');
       setInvoiceRef('');
       setMethod('Bank Transfer');
-      applyAutoMapping('payment', '1010', '4010');
+      applyAutoMapping('payment', prefillTask.brand);
       setTaskId(prefillTask.id);
       setAssetSearch('');
       setIncomeSearch('');
@@ -122,9 +154,10 @@ export function SalesView({
   });
 
   const openCreate = () => {
+    const startBrand = allowedBrands[0] || 'Ceynex';
     setEditing(null);
     setEntryType('invoice');
-    setBrand(allowedBrands[0] || 'Ceynex');
+    setBrand(startBrand);
     setClient('');
     setDescription('');
     setAmount('');
@@ -132,7 +165,7 @@ export function SalesView({
     setDueDate('');
     setInvoiceRef('');
     setMethod('Bank Transfer');
-    applyAutoMapping('invoice', '1010', '4010');
+    applyAutoMapping('invoice', startBrand);
     setTaskId('');
     setAssetSearch('');
     setIncomeSearch('');
@@ -271,18 +304,23 @@ export function SalesView({
     );
   };
 
-  const matchingDr = drCandidateLedgers.filter(
+  const drMatches = ledgers.filter(
     (l) =>
       l.name.toLowerCase().includes(assetSearch.toLowerCase()) ||
       l.code.toLowerCase().includes(assetSearch.toLowerCase())
   );
-  const matchingCr = crCandidateLedgers.filter(
+  const recommendedDr = drMatches.filter(isRecommendedDr);
+  const otherDr = drMatches.filter((l) => !isRecommendedDr(l));
+
+  const crMatches = ledgers.filter(
     (l) =>
       l.name.toLowerCase().includes(incomeSearch.toLowerCase()) ||
       l.code.toLowerCase().includes(incomeSearch.toLowerCase())
   );
+  const recommendedCr = crMatches.filter(isRecommendedCr);
+  const otherCr = crMatches.filter((l) => !isRecommendedCr(l));
 
-  const activeTypeMeta = SALE_ENTRY_TYPES.find((t) => t.id === entryType);
+  const activeTypeMeta = saleTypeOptions.find((t) => t.id === entryType);
 
   return (
     <div className="space-y-5">
@@ -306,7 +344,7 @@ export function SalesView({
             className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800"
           >
             <option value="ALL">All Types</option>
-            {SALE_ENTRY_TYPES.map((t) => (
+            {saleTypeOptions.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
               </option>
@@ -350,7 +388,7 @@ export function SalesView({
               {filtered.map((s) => {
                 const drName = ledgers.find((l) => l.code === s.account)?.name || s.account;
                 const crName = ledgers.find((l) => l.code === s.ledgerCode)?.name || s.ledgerCode;
-                const typeInfo = SALE_ENTRY_TYPES.find((t) => t.id === (s.entryType || 'direct_sale'));
+                const typeInfo = saleTypeOptions.find((t) => t.id === (s.entryType || 'direct_sale'));
                 return (
                   <tr key={s.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4">
@@ -495,20 +533,34 @@ export function SalesView({
               )}
 
               <div>
-                <label htmlFor="saleEntryType" className="block text-xs font-semibold text-slate-600 mb-1">
-                  QuickBooks Transaction Type (Auto DR/CR Mapping)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="saleEntryType" className="block text-xs font-semibold text-slate-600">
+                    Transaction Type (Auto-Suggested DR / CR)
+                  </label>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        onNavigate('settings');
+                      }}
+                      className="text-[11px] font-semibold text-brand-600 hover:underline cursor-pointer"
+                    >
+                      Customize Types &amp; Default Accounts
+                    </button>
+                  )}
+                </div>
                 <select
                   id="saleEntryType"
                   value={entryType}
                   onChange={(e) => {
                     const nextType = e.target.value as SaleEntryType;
                     setEntryType(nextType);
-                    applyAutoMapping(nextType, account.startsWith('10') ? account : '1010', ledgerCode.startsWith('4') ? ledgerCode : '4010');
+                    applyAutoMapping(nextType, brand);
                   }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900"
                 >
-                  {SALE_ENTRY_TYPES.map((t) => (
+                  {saleTypeOptions.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>
@@ -516,7 +568,7 @@ export function SalesView({
                 </select>
                 {activeTypeMeta && (
                   <div className="mt-1.5 text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200">
-                    {activeTypeMeta.hint}
+                    Suggested: {activeTypeMeta.hint} (You can customize DR/CR ledgers below)
                   </div>
                 )}
               </div>
@@ -529,7 +581,13 @@ export function SalesView({
                   <select
                     id="saleBrandInput"
                     value={brand}
-                    onChange={(e) => setBrand(e.target.value as BrandName)}
+                    onChange={(e) => {
+                      const nextBrand = e.target.value as BrandName;
+                      setBrand(nextBrand);
+                      if (!editing) {
+                        applyAutoMapping(entryType, nextBrand);
+                      }
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
                   >
                     {allowedBrands.map((b) => (
@@ -672,7 +730,7 @@ export function SalesView({
 
                   <div>
                     <label htmlFor="saleAccountInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Debit Ledger (Bank / Cash / 1100 A/R / 2050 Advances)
+                      Debit Ledger (DR — Auto-Suggested, Editable to Any Account)
                     </label>
                     <input
                       type="text"
@@ -689,17 +747,30 @@ export function SalesView({
                       onChange={(e) => setAccount(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-b-lg px-3 py-2 text-xs text-slate-900"
                     >
-                      {matchingDr.map((l) => (
-                        <option key={l.code} value={l.code}>
-                          {l.code} — {l.name} ({l.category})
-                        </option>
-                      ))}
+                      {recommendedDr.length > 0 && (
+                        <optgroup label="Recommended Ledgers">
+                          {recommendedDr.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherDr.length > 0 && (
+                        <optgroup label="All Chart of Accounts">
+                          {otherDr.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
 
                   <div>
                     <label htmlFor="saleIncomeInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Credit Ledger (Income / 1100 A/R / 2050 Client Advances)
+                      Credit Ledger (CR — Auto-Suggested, Editable to Any Account)
                     </label>
                     <input
                       type="text"
@@ -716,11 +787,24 @@ export function SalesView({
                       onChange={(e) => setLedgerCode(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-b-lg px-3 py-2 text-xs text-slate-900"
                     >
-                      {matchingCr.map((l) => (
-                        <option key={l.code} value={l.code}>
-                          {l.code} — {l.name} ({l.category})
-                        </option>
-                      ))}
+                      {recommendedCr.length > 0 && (
+                        <optgroup label="Recommended Ledgers">
+                          {recommendedCr.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherCr.length > 0 && (
+                        <optgroup label="All Chart of Accounts">
+                          {otherCr.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 </>

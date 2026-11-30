@@ -141,23 +141,12 @@ function isRequestHttps(req: Request): boolean {
   }
 }
 
-function isCrossSiteRequest(req: Request): boolean {
-  const fetchSite = (req.headers.get('sec-fetch-site') || '').toLowerCase();
-  const fetchDest = (req.headers.get('sec-fetch-dest') || '').toLowerCase();
-  return fetchSite === 'cross-site' || fetchDest === 'iframe';
-}
-
 export function buildSessionCookie(req: Request, token: string): string {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   if (isRequestHttps(req)) {
-    if (isCrossSiteRequest(req)) {
-      return `${SESSION_COOKIE_NAME}=${encodeURIComponent(
-        token
-      )}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=${maxAge}`;
-    }
     return `${SESSION_COOKIE_NAME}=${encodeURIComponent(
       token
-    )}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${maxAge}`;
+    )}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=${maxAge}`;
   }
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(
     token
@@ -166,10 +155,7 @@ export function buildSessionCookie(req: Request, token: string): string {
 
 export function buildClearSessionCookie(req: Request): string {
   if (isRequestHttps(req)) {
-    if (isCrossSiteRequest(req)) {
-      return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=0`;
-    }
-    return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0`;
+    return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=0`;
   }
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }

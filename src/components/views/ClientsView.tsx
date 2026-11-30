@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type {
+  AccountingLinkSettings,
   BrandName,
   ClientRecord,
   ComputedTask,
@@ -15,6 +16,7 @@ interface ClientsViewProps {
   tasks: ComputedTask[];
   sales: SaleRecord[];
   allowedBrands: BrandName[];
+  accountingLinks?: AccountingLinkSettings;
   onSaveClient: (input: Omit<ClientRecord, 'id' | 'ownerId'> & { id?: string }) => Promise<string | null>;
   onDeleteClient: (id: string) => void;
   onCreateTask: (
@@ -27,6 +29,7 @@ export function ClientsView({
   tasks,
   sales,
   allowedBrands,
+  accountingLinks,
   onSaveClient,
   onDeleteClient,
   onCreateTask,
@@ -165,7 +168,7 @@ export function ClientsView({
         'Client Advances Held',
       ],
       filtered.map((c) => {
-        const sum = computeClientBalanceSummary(c.name, tasks, sales);
+        const sum = computeClientBalanceSummary(c.name, tasks, sales, accountingLinks);
         return [
           c.id,
           c.name,
@@ -226,14 +229,18 @@ export function ClientsView({
                 <th className="py-3 px-4 font-semibold">Primary Brand</th>
                 <th className="py-3 px-4 font-semibold">Contact Details</th>
                 <th className="py-3 px-4 font-semibold text-right">Cash Received</th>
-                <th className="py-3 px-4 font-semibold text-right">Advances Held (2050)</th>
-                <th className="py-3 px-4 font-semibold text-right">Receivable Due (A/R)</th>
+                <th className="py-3 px-4 font-semibold text-right">
+                  Advances Held ({accountingLinks?.clientAdvanceAccountCode || '2050'})
+                </th>
+                <th className="py-3 px-4 font-semibold text-right">
+                  Receivable Due (A/R {accountingLinks?.arAccountCode || '1100'})
+                </th>
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.map((c) => {
-                const summary = computeClientBalanceSummary(c.name, tasks, sales);
+                const summary = computeClientBalanceSummary(c.name, tasks, sales, accountingLinks);
 
                 return (
                   <tr key={c.id} className="hover:bg-slate-50">

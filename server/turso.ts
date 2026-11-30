@@ -1,5 +1,6 @@
 import {
   buildManpowerAndBrandEmployees,
+  createSeedData,
   getDefaultBrands,
   getDefaultChartOfAccounts,
   getDefaultSettings,
@@ -44,9 +45,225 @@ function getTursoConfig() {
   return { url, token };
 }
 
-export function isTursoConfigured(): boolean {
+export function isNetlifyRuntime(): boolean {
+  return Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
+export function isRealTursoConfigured(): boolean {
   const { url, token } = getTursoConfig();
   return Boolean(url && token);
+}
+
+export function isTursoConfigured(): boolean {
+  return isNetlifyRuntime() ? isRealTursoConfigured() : true;
+}
+
+type MockTableMap = Map<string, Record<string, unknown>>;
+type MockDbStore = Map<string, MockTableMap>;
+
+function getMockDb(): MockDbStore {
+  const g = globalThis as typeof globalThis & { __360ErpMockDb?: MockDbStore };
+  if (!g.__360ErpMockDb) {
+    g.__360ErpMockDb = new Map();
+    console.warn('[AI Studio] TURSO_URL/TURSO_TOKEN not set — using in-memory database fallback');
+  }
+  return g.__360ErpMockDb;
+}
+
+function getOrCreateMockTable(tableName: string): MockTableMap {
+  const db = getMockDb();
+  let tbl = db.get(tableName);
+  if (!tbl) {
+    tbl = new Map();
+    db.set(tableName, tbl);
+  }
+  return tbl;
+}
+
+function parseSqlLiteralOrArg(token: string, args: unknown[], argIdxRef: { i: number }): unknown {
+  const trimmed = token.trim();
+  if (trimmed === '?') {
+    const val = args[argIdxRef.i];
+    argIdxRef.i += 1;
+    return val === undefined ? null : val;
+  }
+  if (/^null$/i.test(trimmed)) return null;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function splitTopLevelCommas(input: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    if (ch === ',' && !inSingle && !inDouble) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+function executeMockStatement(rawSql: string, args: unknown[] = []): TursoQueryResult {
+  const sql = rawSql.replace(/\s+/g, ' ').trim();
+
+  if (/^CREATE TABLE IF NOT EXISTS /i.test(sql)) {
+    const match = sql.match(/^CREATE TABLE IF NOT EXISTS ([a-zA-Z0-9_]+)/i);
+    if (match) getOrCreateMockTable(match[1]);
+    return { columns: [], rows: [] };
+  }
+
+  if (/^PRAGMA table_info\(/i.test(sql)) {
+    const match = sql.match(/^PRAGMA table_info\(([a-zA-Z0-9_]+)\)/i);
+    const tbl = match?.[1] || '';
+    const pkCol = tbl === 'ledgers' ? 'code' : 'id';
+    const expected = EXPECTED_TABLE_COLUMNS[tbl] || [];
+    const cols = [pkCol, ...expected.map((c) => c.name)];
+    return {
+      columns: ['name'],
+      rows: cols.map((name) => ({ name })),
+    };
+  }
+
+  if (/^ALTER TABLE /i.test(sql)) {
+    return { columns: [], rows: [] };
+  }
+
+  const insertMatch = sql.match(
+    /^INSERT\s+(?:OR\s+(REPLACE|IGNORE)\s+)?INTO\s+([a-zA-Z0-9_]+)\s*\(([^)]+)\)\s*VALUES\s*\((.+)\)$/i
+  );
+  if (insertMatch) {
+    const mode = (insertMatch[1] || 'REPLACE').toUpperCase();
+    const tableName = insertMatch[2];
+    const colNames = insertMatch[3].split(',').map((c) => c.trim());
+    const valTokens = splitTopLevelCommas(insertMatch[4]);
+    const tbl = getOrCreateMockTable(tableName);
+    const argIdxRef = { i: 0 };
+    const row: Record<string, unknown> = {};
+    colNames.forEach((col, idx) => {
+      row[col] = parseSqlLiteralOrArg(valTokens[idx] ?? 'NULL', args, argIdxRef);
+    });
+    const pkCol = tableName === 'ledgers' ? 'code' : 'id';
+    const pkVal = String(row[pkCol] ?? '');
+    if (mode === 'IGNORE' && tbl.has(pkVal)) {
+      return { columns: [], rows: [] };
+    }
+    tbl.set(pkVal, row);
+    return { columns: [], rows: [] };
+  }
+
+  const updateMatch = sql.match(
+    /^UPDATE\s+([a-zA-Z0-9_]+)\s+SET\s+(.+?)\s+WHERE\s+([a-zA-Z0-9_]+)\s*=\s*\?$/i
+  );
+  if (updateMatch) {
+    const tableName = updateMatch[1];
+    const setParts = splitTopLevelCommas(updateMatch[2]);
+    const whereCol = updateMatch[3];
+    const tbl = getOrCreateMockTable(tableName);
+    const argIdxRef = { i: 0 };
+    const updates: [string, unknown][] = setParts.map((part) => {
+      const eqIdx = part.indexOf('=');
+      const col = part.slice(0, eqIdx).trim();
+      const rhs = part.slice(eqIdx + 1).trim();
+      return [col, parseSqlLiteralOrArg(rhs, args, argIdxRef)];
+    });
+    const whereVal = args[argIdxRef.i];
+    for (const row of tbl.values()) {
+      if (String(row[whereCol]) === String(whereVal)) {
+        for (const [col, val] of updates) {
+          row[col] = val;
+        }
+      }
+    }
+    return { columns: [], rows: [] };
+  }
+
+  const deleteMatch = sql.match(/^DELETE\s+FROM\s+([a-zA-Z0-9_]+)\s+WHERE\s+([a-zA-Z0-9_]+)\s*=\s*\?$/i);
+  if (deleteMatch) {
+    const tableName = deleteMatch[1];
+    const whereCol = deleteMatch[2];
+    const tbl = getOrCreateMockTable(tableName);
+    const target = String(args[0] ?? '');
+    for (const [k, row] of tbl.entries()) {
+      if (String(row[whereCol]) === target) {
+        tbl.delete(k);
+      }
+    }
+    return { columns: [], rows: [] };
+  }
+
+  const selectMatch = sql.match(
+    /^SELECT\s+(.+?)\s+FROM\s+([a-zA-Z0-9_]+)(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+([a-zA-Z0-9_]+)\s+(ASC|DESC))?(?:\s+LIMIT\s+(\d+))?$/i
+  );
+  if (selectMatch) {
+    const selectColsRaw = selectMatch[1].trim();
+    const tableName = selectMatch[2];
+    const whereClause = selectMatch[3]?.trim();
+    const orderCol = selectMatch[4]?.trim();
+    const orderDir = (selectMatch[5] || 'ASC').toUpperCase();
+    const limit = selectMatch[6] ? Number.parseInt(selectMatch[6], 10) : undefined;
+
+    const tbl = getOrCreateMockTable(tableName);
+    let rows = Array.from(tbl.values()).map((r) => ({ ...r }));
+
+    if (whereClause) {
+      if (/^lower\(trim\(email\)\)\s*=\s*\?$/i.test(whereClause)) {
+        const needle = String(args[0] ?? '').trim().toLowerCase();
+        rows = rows.filter((r) => String(r.email ?? '').trim().toLowerCase() === needle);
+      } else {
+        const eqMatch = whereClause.match(/^([a-zA-Z0-9_]+)\s*=\s*\?$/);
+        if (eqMatch) {
+          const col = eqMatch[1];
+          const val = String(args[0] ?? '');
+          rows = rows.filter((r) => String(r[col] ?? '') === val);
+        }
+      }
+    }
+
+    if (orderCol) {
+      rows.sort((a, b) => {
+        const av = a[orderCol] ?? '';
+        const bv = b[orderCol] ?? '';
+        const cmp =
+          typeof av === 'number' && typeof bv === 'number'
+            ? av - bv
+            : String(av).localeCompare(String(bv));
+        return orderDir === 'DESC' ? -cmp : cmp;
+      });
+    }
+
+    if (limit !== undefined) {
+      rows = rows.slice(0, limit);
+    }
+
+    if (selectColsRaw === '*') {
+      const columns = rows[0] ? Object.keys(rows[0]) : [];
+      return { columns, rows };
+    }
+
+    const reqCols = selectColsRaw.split(',').map((c) => c.trim());
+    const projected = rows.map((r) => {
+      const out: Record<string, unknown> = {};
+      for (const c of reqCols) {
+        out[c] = r[c] ?? null;
+      }
+      return out;
+    });
+    return { columns: reqCols, rows: projected };
+  }
+
+  throw new Error(`Unsupported mock SQL statement: ${sql}`);
 }
 
 function encodeArg(val: unknown): TursoArg {
@@ -74,11 +291,16 @@ function decodeCell(cell: { type?: string; value?: unknown } | undefined): unkno
 export async function tursoBatch(
   statements: { sql: string; args?: unknown[] }[]
 ): Promise<TursoQueryResult[]> {
-  const { url, token } = getTursoConfig();
-  if (!url || !token) {
-    throw new Error('TURSO_URL and TURSO_TOKEN are not configured.');
+  if (!isRealTursoConfigured()) {
+    if (isNetlifyRuntime()) {
+      throw new Error(
+        'Turso database environment variables (TURSO_URL and TURSO_TOKEN) are required in production.'
+      );
+    }
+    return statements.map((stmt) => executeMockStatement(stmt.sql, stmt.args || []));
   }
 
+  const { url, token } = getTursoConfig();
   const pipelineUrl = url.endsWith('/v2/pipeline')
     ? url
     : `${url.replace(/\/+$/, '')}/v2/pipeline`;
@@ -465,6 +687,117 @@ export async function seedDefaultsIfEmpty(ownerId: string): Promise<void> {
   }
 
   // Commit in chunks to keep Turso HTTP request payloads fast and small
+  for (let i = 0; i < ops.length; i += 60) {
+    await tursoBatch(ops.slice(i, i + 60));
+  }
+}
+
+export async function seedLocalPreviewIfEmpty(hashPasswordFn: (plain: string) => string): Promise<void> {
+  if (isRealTursoConfigured() || isNetlifyRuntime()) return;
+  await ensureSchema();
+  const existingUsers = await tursoExecute('SELECT id FROM users LIMIT 1');
+  if (existingUsers.rows.length > 0) return;
+
+  const ownerId = 'USR-ADMIN-01';
+  const seed = createSeedData(ownerId);
+  const devPassword = (process.env.DEV_DEMO_PASSWORD || 'admin123').trim() || 'admin123';
+  const devHash = hashPasswordFn(devPassword);
+
+  const ops: { sql: string; args: unknown[] }[] = [];
+  for (const u of seed.users) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO users (id, name, email, role, brand, brandAccess, status, password, passwordHash, permissions) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      args: [u.uid, u.name, u.email, u.role, u.brandAccess, u.brandAccess, u.status, null, devHash, u.permissions],
+    });
+  }
+  for (const l of seed.ledgers) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO ledgers (code, name, category, brand, balance, parentCode, payloadJson) VALUES (?,?,?,?,?,?,?)`,
+      args: [l.code, l.name, l.category, l.brand, l.openingBalance, l.parentCode || '', JSON.stringify(l)],
+    });
+  }
+  for (const b of seed.brands) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO brands (id, ownerId, name, code, payloadJson) VALUES (?,?,?,?,?)`,
+      args: [b.id, ownerId, b.name, b.code, JSON.stringify(b)],
+    });
+  }
+  for (const c of seed.clients) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO clients (id, ownerId, brand, name, payloadJson) VALUES (?,?,?,?,?)`,
+      args: [c.id, ownerId, c.brand, c.name, JSON.stringify(c)],
+    });
+  }
+  for (const v of seed.vendors) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO vendors (id, ownerId, brand, name, payloadJson) VALUES (?,?,?,?,?)`,
+      args: [v.id, ownerId, v.brand, v.name, JSON.stringify(v)],
+    });
+  }
+  for (const t of seed.tasks) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO tasks (id, brand, title, client, status, creatorId, creatorName, deadline, fee, amountPaid, payloadJson) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [t.id, t.brand, t.title, t.client, t.status, t.creatorId, t.creatorName, t.deadline, t.fee, 0, JSON.stringify(t)],
+    });
+  }
+  for (const s of seed.sales) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO sales (id, brand, client, amount, account, taskId, ledgerCode, date, reconciled, creatorName, method, payloadJson) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [s.id, s.brand, s.client, s.amount, s.account, s.taskId || '', s.ledgerCode, s.date, s.reconciled, s.creatorName, s.method, JSON.stringify(s)],
+    });
+  }
+  for (const e of seed.expenses) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO expenses (id, title, brand, category, amount, account, ledgerCode, date, reconciled, creatorName, method, payloadJson) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [e.id, e.title, e.brand, e.category, e.amount, e.account, e.ledgerCode, e.date, e.reconciled, e.creatorName, e.method, JSON.stringify(e)],
+    });
+  }
+  for (const j of seed.journals) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO journal_entries (id, date, brand, description, drLedger, crLedger, amount, creatorName, payloadJson) VALUES (?,?,?,?,?,?,?,?,?)`,
+      args: [j.id, j.date, j.brand, j.description, j.drLedger, j.crLedger, j.amount, j.creatorName, JSON.stringify(j)],
+    });
+  }
+  for (const r of seed.reconciliations) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO reconciliation_reports (id, account, date, statementBalance, clearedBalance, payloadJson) VALUES (?,?,?,?,?,?)`,
+      args: [r.id, r.account, r.date, r.statementBalance, r.clearedBalance, JSON.stringify(r)],
+    });
+  }
+  for (const rb of seed.recurringBills) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO recurring_bills (id, ownerId, brand, title, nextDueDate, payloadJson) VALUES (?,?,?,?,?,?)`,
+      args: [rb.id, ownerId, rb.brand, rb.title, rb.nextDueDate, JSON.stringify(rb)],
+    });
+  }
+  for (const emp of seed.employees) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO employees (id, ownerId, empNo, name, brand, payloadJson) VALUES (?,?,?,?,?,?)`,
+      args: [emp.id, ownerId, emp.empNo, emp.name, emp.brand, JSON.stringify(emp)],
+    });
+  }
+  for (const att of seed.attendance) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO attendance (id, ownerId, date, employeeId, brand, payloadJson) VALUES (?,?,?,?,?,?)`,
+      args: [att.id, ownerId, att.date, att.employeeId, att.brand, JSON.stringify(att)],
+    });
+  }
+  for (const pr of seed.payrollRuns) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO payroll_runs (id, ownerId, month, brand, payloadJson) VALUES (?,?,?,?,?)`,
+      args: [pr.id, ownerId, pr.month, pr.brand, JSON.stringify(pr)],
+    });
+  }
+  ops.push({
+    sql: `INSERT OR IGNORE INTO settings (id, ownerId, payloadJson) VALUES (?,?,?)`,
+    args: [seed.settings.id, ownerId, JSON.stringify(seed.settings)],
+  });
+  for (const aud of seed.auditHistory) {
+    ops.push({
+      sql: `INSERT OR IGNORE INTO audit_history (id, timestamp, action, brand, details, userName) VALUES (?,?,?,?,?,?)`,
+      args: [aud.id, aud.timestamp, aud.action, aud.brand, aud.details, aud.userName],
+    });
+  }
   for (let i = 0; i < ops.length; i += 60) {
     await tursoBatch(ops.slice(i, i + 60));
   }

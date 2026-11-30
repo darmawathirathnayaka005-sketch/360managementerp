@@ -16,6 +16,8 @@ async function toWebRequest(req: ExpressRequest): Promise<Request> {
 
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
+    const lower = k.toLowerCase();
+    if (lower === 'content-length' || lower === 'transfer-encoding') continue;
     if (Array.isArray(v)) {
       v.forEach((item) => headers.append(k, item));
     } else if (v !== undefined) {

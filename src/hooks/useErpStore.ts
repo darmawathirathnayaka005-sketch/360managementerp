@@ -25,12 +25,17 @@ import {
 } from '../types/erp';
 import {
   advanceDueDate,
+  buildPayrollPostingLines,
   computeLedgerBalances,
   computePayrollPreview,
   computeTasksWithPayments,
   computeUpcomingReminders,
+  getExpensePostingLines,
+  getSalePostingLines,
   getTodayISO,
+  resolveAccountingLinks,
   validateBalancedSplits,
+  type PayrollSettlementMode,
 } from '../utils/accounting';
 
 import { IDLE_STORAGE_KEY } from '../utils/inactivity';
@@ -343,6 +348,11 @@ export function useErpStore() {
         defaultIncomeLedger: input.defaultIncomeLedger || '4010',
         defaultExpenseLedger: input.defaultExpenseLedger || '6010',
         defaultBankLedger: input.defaultBankLedger || '1010',
+        defaultSalaryLedger:
+          input.defaultSalaryLedger ||
+          existing?.defaultSalaryLedger ||
+          (cleanName === 'Hire Now Lanka' ? '5020' : '6010'),
+        defaultOtLedger: input.defaultOtLedger || existing?.defaultOtLedger || '6012',
         workingDaysPerMonth: Math.min(31, Math.max(1, Number(input.workingDaysPerMonth) || 26)),
         workingHoursPerDay: Math.min(24, Math.max(1, Number(input.workingHoursPerDay) || 8)),
         otMultiplier: Math.min(5, Math.max(1, Number(input.otMultiplier) || 1.5)),
@@ -620,7 +630,6 @@ export function useErpStore() {
       }
     ) => {
       if (!requireAuthenticated()) return;
-      const isEdit = Boolean(input.id);
       const prefix =
         input.entryType === 'client_advance'
           ? 'ADV'
@@ -629,6 +638,7 @@ export function useErpStore() {
           : 'INV';
       const id = input.id || makeId(prefix);
       const existing = data.sales.find((s) => s.id === id);
+      const isEdit = Boolean(existing);
 
       const splitLines: SplitAllocationLine[] | undefined =
         Array.isArray(input.splitLines) && input.splitLines.length > 0
@@ -686,8 +696,8 @@ export function useErpStore() {
         });
         setData((prev) => ({
           ...prev,
-          sales: isEdit
-            ? prev.sales.map((s) => (s.id === id ? res.record : s))
+          sales: prev.sales.some((s) => s.id === res.record.id)
+            ? prev.sales.map((s) => (s.id === res.record.id ? res.record : s))
             : [res.record, ...prev.sales],
         }));
         notify(isEdit ? 'Entry updated in ledgers.' : 'Transaction posted to ledgers.');
@@ -721,7 +731,6 @@ export function useErpStore() {
       }
     ) => {
       if (!requireAuthenticated()) return;
-      const isEdit = Boolean(input.id);
       const prefix =
         input.entryType === 'bill'
           ? 'BILL'
@@ -732,6 +741,7 @@ export function useErpStore() {
           : 'EXP';
       const id = input.id || makeId(prefix);
       const existing = data.expenses.find((e) => e.id === id);
+      const isEdit = Boolean(existing);
 
       const splitLines: SplitAllocationLine[] | undefined =
         Array.isArray(input.splitLines) && input.splitLines.length > 0
@@ -789,8 +799,8 @@ export function useErpStore() {
         });
         setData((prev) => ({
           ...prev,
-          expenses: isEdit
-            ? prev.expenses.map((e) => (e.id === id ? res.record : e))
+          expenses: prev.expenses.some((e) => e.id === res.record.id)
+            ? prev.expenses.map((e) => (e.id === res.record.id ? res.record : e))
             : [res.record, ...prev.expenses],
         }));
         notify(isEdit ? 'Expense updated in ledgers.' : 'Entry posted to ledgers.');
@@ -943,9 +953,9 @@ export function useErpStore() {
         }
       }
 
-      const isEdit = Boolean(input.id);
       const id = input.id || makeId('JRN');
       const existing = data.journals.find((j) => j.id === id);
+      const isEdit = Boolean(existing);
       const record: JournalEntry = {
         id,
         ownerId: existing?.ownerId || ownerId,
@@ -966,8 +976,8 @@ export function useErpStore() {
         });
         setData((prev) => ({
           ...prev,
-          journals: isEdit
-            ? prev.journals.map((j) => (j.id === id ? res.record : j))
+          journals: prev.journals.some((j) => j.id === res.record.id)
+            ? prev.journals.map((j) => (j.id === res.record.id ? res.record : j))
             : [res.record, ...prev.journals],
         }));
         notify(isEdit ? 'Journal entry updated.' : 'Journal entry posted.');
@@ -1079,18 +1089,25 @@ export function useErpStore() {
     async (type: 'sales' | 'expenses', id: string, checked: boolean) => {
       if (!requireAuthenticated()) return;
       const nextStatus: 0 | 1 = checked ? 1 : 0;
+      const rollbackStatus: 0 | 1 = checked ? 0 : 1;
+      setData((prev) => ({
+        ...prev,
+        [type]: prev[type].map((item) =>
+          item.id === id ? { ...item, reconciled: nextStatus } : item
+        ),
+      }));
       try {
         await apiFetch('/api/reconcile/toggle', {
           method: 'POST',
           body: JSON.stringify({ type, id, reconciled: nextStatus }),
         });
+      } catch (err) {
         setData((prev) => ({
           ...prev,
           [type]: prev[type].map((item) =>
-            item.id === id ? { ...item, reconciled: nextStatus } : item
+            item.id === id ? { ...item, reconciled: rollbackStatus } : item
           ),
         }));
-      } catch (err) {
         notify(err instanceof Error ? err.message : 'Failed to update reconciliation tick.', 'error');
       }
     },
@@ -1109,15 +1126,26 @@ export function useErpStore() {
         notify('Variance must be Rs. 0.00 to finish reconciliation.', 'error');
         return;
       }
-      const tickedSales = data.sales.filter((s) => s.account === accountCode && s.reconciled === 1);
+      const tickedSales = data.sales.filter(
+        (s) =>
+          s.reconciled === 1 &&
+          getSalePostingLines(s).some((ln) => ln.ledgerCode === accountCode)
+      );
       const tickedExpenses = data.expenses.filter(
-        (e) => e.account === accountCode && e.reconciled === 1
+        (e) =>
+          e.reconciled === 1 &&
+          getExpensePostingLines(e).some((ln) => ln.ledgerCode === accountCode)
       );
       const clearedCount = tickedSales.length + tickedExpenses.length;
       if (clearedCount === 0) {
         notify('Tick at least one transaction to reconcile.', 'error');
         return;
       }
+
+      const saleIds = tickedSales.map((s) => s.id);
+      const expenseIds = tickedExpenses.map((e) => e.id);
+      const saleIdSet = new Set(saleIds);
+      const expenseIdSet = new Set(expenseIds);
 
       const report: ReconciliationReport = {
         id: makeId('REC'),
@@ -1136,18 +1164,16 @@ export function useErpStore() {
           method: 'POST',
           body: JSON.stringify({
             report,
-            saleIds: tickedSales.map((s) => s.id),
-            expenseIds: tickedExpenses.map((e) => e.id),
+            saleIds,
+            expenseIds,
           }),
         });
         report.id = res.report.id;
         setData((prev) => ({
           ...prev,
-          sales: prev.sales.map((s) =>
-            s.account === accountCode && s.reconciled === 1 ? { ...s, reconciled: 2 } : s
-          ),
+          sales: prev.sales.map((s) => (saleIdSet.has(s.id) ? { ...s, reconciled: 2 } : s)),
           expenses: prev.expenses.map((e) =>
-            e.account === accountCode && e.reconciled === 1 ? { ...e, reconciled: 2 } : e
+            expenseIdSet.has(e.id) ? { ...e, reconciled: 2 } : e
           ),
           reconciliations: [report, ...prev.reconciliations],
         }));
@@ -1401,96 +1427,153 @@ export function useErpStore() {
   );
 
   const postPayrollToAccounting = useCallback(
-    async (run: PayrollRun, payAccountCode = '1010') => {
+    async (
+      run: PayrollRun,
+      payAccountCode?: string,
+      mode: PayrollSettlementMode = 'direct_bank'
+    ) => {
       if (!requireAuthenticated()) return;
       if (run.postedToAccounting) {
         notify('This payroll run is already posted to accounting ledgers.', 'error');
         return;
       }
       const today = getTodayISO();
-      const salaryExpenseLedger = run.brand === 'Hire Now Lanka' ? '5020' : '6010';
-      const expId = makeId('PAYEXP');
-      const epfJrnId = makeId('EPFJRN');
-      const etfJrnId = makeId('ETFJRN');
-      const advJrnId = makeId('ADVJRN');
-
-      await saveExpense({
-        id: expId,
-        title: `${run.brand} Payroll Net Salaries (${run.month})`,
-        vendor: `${run.brand} Workforce (${run.employeeCount} staff)`,
-        brand: run.brand,
-        category: 'Payroll',
-        entryType: 'expense',
-        amount: run.totalNetPay,
-        account: payAccountCode,
-        ledgerCode: salaryExpenseLedger,
-        method: 'Bank Transfer',
-        billRef: run.id,
-        date: today,
+      const brandDef = data.brands.find((b) => b.name === run.brand);
+      const plan = buildPayrollPostingLines(run, {
+        mode,
+        bankAccountCode: payAccountCode,
+        brandDef,
+        settings: data.settings,
+        ledgers: data.ledgers,
       });
 
-      if (run.totalEpfEmployee > 0) {
-        await saveJournal({
-          date: today,
-          brand: run.brand,
-          description: `EPF Employee 8% Deduction (${run.month} — ${run.id})`,
-          drLedger: salaryExpenseLedger,
-          crLedger: '2100',
-          amount: run.totalEpfEmployee,
-        });
+      if (plan.splitLines.length === 0 || plan.totalDebit <= 0) {
+        notify('Payroll run has no non-zero amounts to post.', 'error');
+        return;
       }
-      if (run.totalEpfEmployer > 0) {
-        await saveJournal({
-          id: epfJrnId,
-          date: today,
-          brand: run.brand,
-          description: `EPF Employer 12% Contribution (${run.month} — ${run.id})`,
-          drLedger: '6015',
-          crLedger: '2100',
-          amount: run.totalEpfEmployer,
-        });
+
+      const check = validateBalancedSplits(plan.splitLines);
+      if (!check.isBalanced) {
+        notify(
+          `Payroll split posting is unbalanced (DR ${check.totalDr} vs CR ${check.totalCr}).`,
+          'error'
+        );
+        return;
       }
-      if (run.totalEtfEmployer > 0) {
-        await saveJournal({
-          id: etfJrnId,
-          date: today,
+
+      let refId = '';
+      let expRef = '';
+      let jrnRef = '';
+
+      if (mode === 'direct_bank') {
+        expRef = makeId('PAYEXP');
+        refId = expRef;
+        await saveExpense({
+          id: expRef,
+          title: `${run.brand} Payroll, OT & EPF/ETF (${run.month})`,
+          vendor: `${run.brand} Workforce (${run.employeeCount} staff)`,
           brand: run.brand,
-          description: `ETF Employer 3% Contribution (${run.month} — ${run.id})`,
-          drLedger: '6015',
-          crLedger: '2110',
-          amount: run.totalEtfEmployer,
+          category: 'Payroll',
+          entryType: 'expense',
+          amount: plan.totalDebit,
+          account: plan.netSettlementCode,
+          ledgerCode: plan.salaryExpenseCode,
+          method: 'Bank Transfer',
+          billRef: run.id,
+          date: today,
+          splitLines: plan.splitLines,
         });
-      }
-      if (run.totalAdvanceDeduction > 0) {
+      } else {
+        jrnRef = makeId('PAYJRN');
+        refId = jrnRef;
         await saveJournal({
-          id: advJrnId,
+          id: jrnRef,
           date: today,
           brand: run.brand,
-          description: `Staff Salary Advance Recovery (${run.month} — ${run.id})`,
-          drLedger: salaryExpenseLedger,
-          crLedger: '1300',
-          amount: run.totalAdvanceDeduction,
+          description: `${run.brand} Payroll, OT & Statutory Accrual (${run.month} · ${run.id})`,
+          drLedger: plan.salaryExpenseCode,
+          crLedger: plan.netSettlementCode,
+          amount: plan.totalDebit,
+          splitLines: plan.splitLines,
         });
       }
 
       const updatedRun: PayrollRun = {
         ...run,
         postedToAccounting: true,
-        expenseRef: expId,
-        journalRef: epfJrnId,
+        expenseRef: expRef || undefined,
+        journalRef: jrnRef || refId,
       };
       try {
         await apiFetch('/api/payroll/save', { method: 'POST', body: JSON.stringify(updatedRun) });
       } catch {
-        // Expense/journals already persisted
+        // Expense/journal already persisted
       }
       setData((prev) => ({
         ...prev,
         payrollRuns: prev.payrollRuns.map((p) => (p.id === run.id ? updatedRun : p)),
       }));
-      notify('Payroll, EPF (20%), and ETF (3%) posted to accounting ledgers.');
+      notify(
+        mode === 'accrued_payable'
+          ? `Payroll accrued to ${plan.netSettlementCode}, EPF (${plan.epfPayableCode}), and ETF (${plan.etfPayableCode}).`
+          : `Payroll, OT (${plan.otExpenseCode}), EPF & ETF posted to Chart of Accounts.`
+      );
     },
-    [notify, requireAuthenticated, saveExpense, saveJournal]
+    [
+      data.brands,
+      data.ledgers,
+      data.settings,
+      notify,
+      requireAuthenticated,
+      saveExpense,
+      saveJournal,
+    ]
+  );
+
+  const settlePayrollLiability = useCallback(
+    async (params: {
+      kind: 'salaries' | 'epf' | 'etf';
+      amount: number;
+      payAccountCode: string;
+      brand: string;
+      month?: string;
+    }) => {
+      if (!requireAuthenticated()) return;
+      const amt = Number(params.amount) || 0;
+      if (amt <= 0) {
+        notify('Settlement amount must be greater than zero.', 'error');
+        return;
+      }
+      const links = resolveAccountingLinks(data.settings, data.ledgers);
+      const debitLedger =
+        params.kind === 'epf'
+          ? links.epfPayableCode
+          : params.kind === 'etf'
+          ? links.etfPayableCode
+          : links.salariesPayableCode;
+      const titlePrefix =
+        params.kind === 'epf'
+          ? 'EPF Statutory Remittance (20%)'
+          : params.kind === 'etf'
+          ? 'ETF Statutory Remittance (3%)'
+          : 'Net Salaries Payable Settlement';
+      const today = getTodayISO();
+      await saveExpense({
+        title: `${titlePrefix}${params.month ? ` (${params.month})` : ''}`,
+        vendor:
+          params.kind === 'salaries' ? `${params.brand} Staff` : 'EPF / ETF Statutory Authority',
+        brand: params.brand || 'All Brands',
+        category: params.kind === 'salaries' ? 'Payroll' : 'Tax & Statutory',
+        entryType: 'bill_payment',
+        amount: amt,
+        account: params.payAccountCode || links.defaultBankCode,
+        ledgerCode: debitLedger,
+        method: 'Bank Transfer',
+        billRef: `${params.kind.toUpperCase()}-${params.month || today.slice(0, 7)}`,
+        date: today,
+      });
+    },
+    [data.ledgers, data.settings, notify, requireAuthenticated, saveExpense]
   );
 
   const deletePayrollRun = useCallback(
@@ -1595,6 +1678,23 @@ export function useErpStore() {
       }
     },
     [data.settings, notify, ownerId, requireAuthenticated]
+  );
+
+  const toggleReconcilableLedger = useCallback(
+    async (code: string, include: boolean) => {
+      const resolved = resolveAccountingLinks(data.settings, data.ledgers);
+      const nextSet = new Set(resolved.reconcilableAccounts);
+      if (include) nextSet.add(code);
+      else nextSet.delete(code);
+      await saveSettings({
+        ...data.settings,
+        accountingLinks: {
+          ...(data.settings.accountingLinks || {}),
+          reconcilableAccounts: Array.from(nextSet),
+        },
+      });
+    },
+    [data.ledgers, data.settings, saveSettings]
   );
 
   // --- Users & Backup ---
@@ -1758,11 +1858,13 @@ export function useErpStore() {
     bulkMarkAttendance,
     generatePayrollRun,
     postPayrollToAccounting,
+    settlePayrollLiability,
     deletePayrollRun,
     uploadDocument,
     updateDocumentMeta,
     deleteDocument,
     saveSettings,
+    toggleReconcilableLedger,
     saveUser,
     deleteUser,
     backupJSON,

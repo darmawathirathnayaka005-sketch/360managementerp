@@ -39,14 +39,16 @@ export type ExpenseCategory =
   | 'Software & IT'
   | 'Tax & Statutory';
 
-export type SaleEntryType =
+export type BuiltinSaleEntryType =
   | 'direct_sale'
   | 'invoice'
   | 'payment'
   | 'client_advance'
   | 'apply_advance';
 
-export type ExpenseEntryType =
+export type SaleEntryType = BuiltinSaleEntryType | (string & {});
+
+export type BuiltinExpenseEntryType =
   | 'expense'
   | 'bill'
   | 'bill_payment'
@@ -54,9 +56,45 @@ export type ExpenseEntryType =
   | 'apply_vendor_advance'
   | 'staff_advance';
 
+export type ExpenseEntryType = BuiltinExpenseEntryType | (string & {});
+
 export type UserRole = 'admin' | 'accountant' | 'manager' | 'staff';
 
 export type Language = 'en' | 'si';
+
+export interface AccountingLinkSettings {
+  reconcilableAccounts?: string[];
+  arAccountCode?: string;
+  vendorAdvanceAccountCode?: string;
+  staffAdvanceAccountCode?: string;
+  apAccountCode?: string;
+  clientAdvanceAccountCode?: string;
+  salariesExpenseCode?: string;
+  manpowerWagesExpenseCode?: string;
+  otExpenseCode?: string;
+  epfEmployerExpenseCode?: string;
+  etfEmployerExpenseCode?: string;
+  epfPayableCode?: string;
+  etfPayableCode?: string;
+  salariesPayableCode?: string;
+  defaultBankCode?: string;
+  defaultTypeMappings?: Record<string, { drLedger?: string; crLedger?: string }>;
+}
+
+export interface CustomTransactionType {
+  id: string;
+  scope: 'sale' | 'expense';
+  label: string;
+  hint?: string;
+  drLedger: string;
+  crLedger: string;
+  affectsReceivable?: boolean;
+  affectsPayable?: boolean;
+  affectsClientAdvance?: boolean;
+  affectsVendorAdvance?: boolean;
+  affectsStaffAdvance?: boolean;
+  isCashMovement?: boolean;
+}
 
 export interface BrandDefinition {
   id: string;
@@ -69,6 +107,8 @@ export interface BrandDefinition {
   defaultIncomeLedger?: string;
   defaultExpenseLedger?: string;
   defaultBankLedger?: string;
+  defaultSalaryLedger?: string;
+  defaultOtLedger?: string;
   workingDaysPerMonth?: number;
   workingHoursPerDay?: number;
   otMultiplier?: number;
@@ -398,6 +438,8 @@ export interface ErpSettings {
   defaultPaymentTermsDays?: number;
   autoPostPayroll?: boolean;
   autoCreateArOnInvoice?: boolean;
+  accountingLinks?: AccountingLinkSettings;
+  customTransactionTypes?: CustomTransactionType[];
 }
 
 export interface AuditLog {
@@ -478,6 +520,8 @@ export const DEFAULT_BRANDS: Omit<BrandDefinition, 'ownerId'>[] = [
     defaultIncomeLedger: '4030',
     defaultExpenseLedger: '6020',
     defaultBankLedger: '1010',
+    defaultSalaryLedger: '6010',
+    defaultOtLedger: '6012',
     workingDaysPerMonth: 26,
     workingHoursPerDay: 8,
     otMultiplier: 1.5,
@@ -497,6 +541,8 @@ export const DEFAULT_BRANDS: Omit<BrandDefinition, 'ownerId'>[] = [
     defaultIncomeLedger: '4040',
     defaultExpenseLedger: '5020',
     defaultBankLedger: '1010',
+    defaultSalaryLedger: '5020',
+    defaultOtLedger: '6012',
     workingDaysPerMonth: 26,
     workingHoursPerDay: 8,
     otMultiplier: 1.5,
@@ -516,6 +562,8 @@ export const DEFAULT_BRANDS: Omit<BrandDefinition, 'ownerId'>[] = [
     defaultIncomeLedger: '4010',
     defaultExpenseLedger: '6030',
     defaultBankLedger: '1010',
+    defaultSalaryLedger: '6010',
+    defaultOtLedger: '6012',
     workingDaysPerMonth: 22,
     workingHoursPerDay: 8,
     otMultiplier: 1.5,
@@ -535,6 +583,8 @@ export const DEFAULT_BRANDS: Omit<BrandDefinition, 'ownerId'>[] = [
     defaultIncomeLedger: '4020',
     defaultExpenseLedger: '6010',
     defaultBankLedger: '1020',
+    defaultSalaryLedger: '6010',
+    defaultOtLedger: '6012',
     workingDaysPerMonth: 22,
     workingHoursPerDay: 8,
     otMultiplier: 1.5,
@@ -611,7 +661,7 @@ export const VENDOR_TYPES: VendorType[] = [
   'Landlord',
 ];
 
-export const SALE_ENTRY_TYPES: { id: SaleEntryType; label: string; hint: string }[] = [
+export const SALE_ENTRY_TYPES: { id: BuiltinSaleEntryType; label: string; hint: string }[] = [
   { id: 'invoice', label: 'Client Invoice (A/R)', hint: 'DR 1100 Accounts Receivable / CR Income' },
   { id: 'payment', label: 'Receive Payment (Settle A/R)', hint: 'DR Bank or Cash / CR 1100 Accounts Receivable' },
   { id: 'direct_sale', label: 'Instant Sales Receipt', hint: 'DR Bank or Cash / CR Income' },
@@ -619,7 +669,7 @@ export const SALE_ENTRY_TYPES: { id: SaleEntryType; label: string; hint: string 
   { id: 'apply_advance', label: 'Recognize Client Advance', hint: 'DR 2050 Client Advances / CR Income or 1100 A/R' },
 ];
 
-export const EXPENSE_ENTRY_TYPES: { id: ExpenseEntryType; label: string; hint: string }[] = [
+export const EXPENSE_ENTRY_TYPES: { id: BuiltinExpenseEntryType; label: string; hint: string }[] = [
   { id: 'expense', label: 'Paid Expense', hint: 'DR Expense / CR Bank or Cash' },
   { id: 'bill', label: 'Vendor Bill (Unpaid A/P)', hint: 'DR Expense / CR 2000 Accounts Payable' },
   { id: 'bill_payment', label: 'Pay Vendor Bill (Settle A/P)', hint: 'DR 2000 Accounts Payable / CR Bank or Cash' },
@@ -696,7 +746,7 @@ export const MODULE_META: Record<ModuleId, ModuleNavMeta> = {
     labelEn: 'Sales & Advances',
     labelSi: 'විකුණුම් සහ ඉන්වොයිසි',
     titleEn: 'Invoices, Receipts & Client Advances',
-    subtitleEn: 'QuickBooks-style auto-posting for A/R invoices, payments, and client advances.',
+    subtitleEn: 'Automated double-entry posting for A/R invoices, payments, and client advances.',
     titleSi: 'විකුණුම්, ඉන්වොයිසි සහ සේවාදායක අත්තිකාරම්',
     subtitleSi: 'ද්විත්ව සටහන් ක්‍රමය යටතේ ඉන්වොයිසි, ලැබීම් සහ ඇඩ්වාන්ස් ගිණුම්ගත කිරීම.',
   },
@@ -736,7 +786,7 @@ export const MODULE_META: Record<ModuleId, ModuleNavMeta> = {
     labelEn: 'Chart of Accounts',
     labelSi: 'ගිණුම් සටහන (COA)',
     titleEn: 'Chart of Accounts',
-    subtitleEn: 'QuickBooks-aligned hierarchical ledger accounts with live double-entry balances.',
+    subtitleEn: 'Hierarchical ledger accounts with live double-entry balances.',
     titleSi: 'පොදු සහ උප ලෙජර් ගිණුම්',
     subtitleSi: 'ද්විත්ව සටහන් ශේෂයන් සහිත ගිණුම් වර්ගීකරණය.',
   },

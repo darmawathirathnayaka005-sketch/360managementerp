@@ -414,9 +414,7 @@ function ErpShell() {
         <LoginScreen
           tursoConfigured={store.tursoConfigured}
           r2Configured={store.r2Configured}
-          needsAdminSetup={store.needsAdminSetup}
           onEmailSignIn={store.signInWithEmail}
-          onClaimAdmin={store.claimAdminAccount}
           authError={store.authError}
         />
       </>
@@ -508,6 +506,7 @@ function ErpShell() {
                 alerts={store.upcomingReminders}
                 allowedBrands={allowedBrands}
                 language={language}
+                settings={store.data.settings}
                 onNavigate={handleSelectTab}
                 onSelectBrand={(b) => handleDrillDownBrand(b, 'tasks')}
                 onPayRecurringBill={store.payRecurringBill}
@@ -520,6 +519,7 @@ function ErpShell() {
                 allowedBrands={allowedBrands}
                 sales={store.data.sales}
                 expenses={store.data.expenses}
+                journals={store.data.journals}
                 tasks={store.computedTasks}
                 clients={store.data.clients}
                 employees={store.data.employees}
@@ -544,6 +544,7 @@ function ErpShell() {
                 tasks={store.computedTasks}
                 sales={store.data.sales}
                 allowedBrands={allowedBrands}
+                accountingLinks={store.data.settings?.accountingLinks}
                 onSaveClient={store.saveClient}
                 onDeleteClient={(id) =>
                   setPendingDelete({
@@ -561,6 +562,7 @@ function ErpShell() {
                 vendors={filteredVendors}
                 expenses={store.data.expenses}
                 allowedBrands={allowedBrands}
+                accountingLinks={store.data.settings?.accountingLinks}
                 onSaveVendor={store.saveVendor}
                 onDeleteVendor={(id) =>
                   setPendingDelete({
@@ -601,10 +603,12 @@ function ErpShell() {
                 ledgers={store.computedLedgers}
                 tasks={store.computedTasks}
                 clients={store.data.clients}
+                brands={store.data.brands}
                 allowedBrands={allowedBrands}
                 settings={store.data.settings}
                 prefillTask={prefillSaleTask}
                 onClearPrefillTask={() => setPrefillSaleTaskId(null)}
+                onNavigate={handleSelectTab}
                 onSaveSale={store.saveSale}
                 onDeleteSale={(id) =>
                   setPendingDelete({
@@ -625,8 +629,10 @@ function ErpShell() {
                 vendors={store.data.vendors}
                 employees={store.data.employees}
                 ledgers={store.computedLedgers}
+                brands={store.data.brands}
                 allowedBrands={allowedBrands}
                 settings={store.data.settings}
+                onNavigate={handleSelectTab}
                 onSaveExpense={store.saveExpense}
                 onDeleteExpense={(id) =>
                   setPendingDelete({
@@ -667,13 +673,18 @@ function ErpShell() {
             )}
 
             {activeTab === 'banking' && (
-              <BankingView ledgers={store.computedLedgers} onNavigate={handleSelectTab} />
+              <BankingView
+                ledgers={store.computedLedgers}
+                settings={store.data.settings}
+                onNavigate={handleSelectTab}
+              />
             )}
 
             {activeTab === 'ledgers' && (
               <LedgersView
                 ledgers={store.computedLedgers}
                 allowedBrands={allowedBrands}
+                settings={store.data.settings}
                 onSaveLedger={store.saveLedger}
                 onDeleteLedger={(code) =>
                   setPendingDelete({
@@ -682,6 +693,7 @@ function ErpShell() {
                     action: () => store.deleteLedger(code),
                   })
                 }
+                onToggleReconcilable={store.toggleReconcilableLedger}
               />
             )}
 
@@ -692,6 +704,8 @@ function ErpShell() {
                 expenses={store.data.expenses}
                 journals={store.data.journals}
                 reconciliations={store.data.reconciliations}
+                settings={store.data.settings}
+                onNavigate={handleSelectTab}
                 onToggleItem={store.toggleReconcileItem}
                 onFinishReconciliation={store.finishReconciliation}
               />
@@ -728,6 +742,8 @@ function ErpShell() {
                 settings={store.data.settings}
                 onGeneratePayroll={store.generatePayrollRun}
                 onPostPayrollToAccounting={store.postPayrollToAccounting}
+                onSettlePayrollLiability={store.settlePayrollLiability}
+                onNavigate={handleSelectTab}
                 onDeletePayrollRun={(id) =>
                   setPendingDelete({
                     title: 'Delete Payroll Run',

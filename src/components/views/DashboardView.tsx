@@ -25,6 +25,7 @@ import type {
   ComputedLedger,
   ComputedTask,
   EmployeeRecord,
+  ErpSettings,
   ExpenseRecord,
   JournalEntry,
   Language,
@@ -37,6 +38,8 @@ import {
   computeMonthlyCashFlow,
   computeProfitAndLoss,
   formatLKR,
+  getReconcilableLedgers,
+  resolveAccountingLinks,
   type ReminderAlert,
 } from '../../utils/accounting';
 
@@ -52,6 +55,7 @@ interface DashboardViewProps {
   alerts: ReminderAlert[];
   allowedBrands: BrandName[];
   language: Language;
+  settings?: ErpSettings;
   onNavigate: (tab: ModuleId) => void;
   onSelectBrand: (brand: BrandName) => void;
   onPayRecurringBill: (bill: RecurringObligation) => Promise<void>;
@@ -69,22 +73,25 @@ export function DashboardView({
   alerts,
   allowedBrands,
   language,
+  settings,
   onNavigate,
   onSelectBrand,
   onPayRecurringBill,
 }: DashboardViewProps) {
   const pnl = computeProfitAndLoss(sales, expenses, journals, ledgers);
+  const links = resolveAccountingLinks(settings, ledgers);
+  const bankLedgers = getReconcilableLedgers(ledgers, settings);
   const activeTasks = tasks.filter((t) => t.status !== 'Completed');
-  const totalReceivable = ledgers.find((l) => l.code === '1100')?.balance || 0;
-  const clientAdvancesHeld = ledgers.find((l) => l.code === '2050')?.balance || 0;
-  const vendorAdvancesPaid = ledgers.find((l) => l.code === '1200')?.balance || 0;
-  const apPayable = ledgers.find((l) => l.code === '2000')?.balance || 0;
-  const cashAndBankTotal = ledgers
-    .filter((l) => l.code.startsWith('10') && l.code !== '1000')
-    .reduce((sum, l) => sum + l.balance, 0);
+  const totalReceivable = ledgers.find((l) => l.code === links.arAccountCode)?.balance || 0;
+  const clientAdvancesHeld =
+    ledgers.find((l) => l.code === links.clientAdvanceAccountCode)?.balance || 0;
+  const vendorAdvancesPaid =
+    ledgers.find((l) => l.code === links.vendorAdvanceAccountCode)?.balance || 0;
+  const apPayable = ledgers.find((l) => l.code === links.apAccountCode)?.balance || 0;
+  const cashAndBankTotal = bankLedgers.reduce((sum, l) => sum + l.balance, 0);
   const activeStaffCount = employees.filter((e) => e.status === 'Active').length;
 
-  const chartData = computeMonthlyCashFlow(sales, expenses);
+  const chartData = computeMonthlyCashFlow(sales, expenses, journals, ledgers);
   const visibleBrands = brands.filter((b) => allowedBrands.includes(b.name));
   const dailyGroups = computeDailyTransactions(sales, expenses, journals, 10);
 
@@ -163,7 +170,8 @@ export function DashboardView({
             {formatLKR(totalReceivable)}
           </div>
           <div className="text-xs text-blue-600 font-medium whitespace-nowrap">
-            Advances Held (2050): <span className="font-mono">{formatLKR(clientAdvancesHeld)}</span>
+            Advances Held ({links.clientAdvanceAccountCode}):{' '}
+            <span className="font-mono">{formatLKR(clientAdvancesHeld)}</span>
           </div>
         </motion.div>
 
@@ -264,18 +272,10 @@ export function DashboardView({
           </div>
           <div className="divide-y divide-slate-100 flex-1 overflow-y-auto max-h-64">
             {visibleBrands.map((b) => {
-              const rev = sales
-                .filter((s) => s.brand === b.name && s.entryType !== 'payment' && s.entryType !== 'client_advance')
-                .reduce((acc, s) => acc + s.amount, 0);
-              const exp = expenses
-                .filter(
-                  (e) =>
-                    e.brand === b.name &&
-                    e.entryType !== 'bill_payment' &&
-                    e.entryType !== 'vendor_advance' &&
-                    e.entryType !== 'staff_advance'
-                )
-                .reduce((acc, e) => acc + e.amount, 0);
+              const bPnl = computeProfitAndLoss(sales, expenses, journals, ledgers, {
+                brand: b.name,
+              });
+              const rev = bPnl.totalIncome;
               const openCount = tasks.filter((t) => t.brand === b.name && t.status !== 'Completed').length;
               return (
                 <div
@@ -291,7 +291,7 @@ export function DashboardView({
                       {b.name}
                     </button>
                     <div className="text-xs text-slate-500 truncate mt-0.5">
-                      {openCount} active tasks · Net {formatLKR(rev - exp)}
+                      {openCount} active tasks · Net {formatLKR(bPnl.netProfit)}
                     </div>
                   </div>
                   <div className="text-right shrink-0">

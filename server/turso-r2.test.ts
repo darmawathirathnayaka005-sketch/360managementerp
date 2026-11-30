@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSchemaMigrationStatements } from './turso';
+import { buildSchemaMigrationStatements, isTursoConfigured } from './turso';
 import {
+  isR2Configured,
   MAX_R2_FILE_BYTES,
   normalizeR2Target,
   sanitizeFileName,
@@ -111,4 +112,38 @@ test('signR2Request generates deterministic AWS4-HMAC-SHA256 Authorization heade
       'AWS4-HMAC-SHA256 Credential=test-access-key/20261130/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature='
     )
   );
+});
+
+test('isTursoConfigured and isR2Configured require real env vars under Netlify and fall back locally', () => {
+  const prevNetlify = process.env.NETLIFY;
+  const prevAws = process.env.AWS_LAMBDA_FUNCTION_NAME;
+  const prevUrl = process.env.TURSO_URL;
+  const prevTok = process.env.TURSO_TOKEN;
+  const prevR2 = process.env.R2_ENDPOINT;
+
+  try {
+    delete process.env.NETLIFY;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.TURSO_URL;
+    delete process.env.TURSO_TOKEN;
+    delete process.env.R2_ENDPOINT;
+
+    assert.equal(isTursoConfigured(), true);
+    assert.equal(isR2Configured(), true);
+
+    process.env.NETLIFY = 'true';
+    assert.equal(isTursoConfigured(), false);
+    assert.equal(isR2Configured(), false);
+  } finally {
+    if (prevNetlify === undefined) delete process.env.NETLIFY;
+    else process.env.NETLIFY = prevNetlify;
+    if (prevAws === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    else process.env.AWS_LAMBDA_FUNCTION_NAME = prevAws;
+    if (prevUrl === undefined) delete process.env.TURSO_URL;
+    else process.env.TURSO_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.TURSO_TOKEN;
+    else process.env.TURSO_TOKEN = prevTok;
+    if (prevR2 === undefined) delete process.env.R2_ENDPOINT;
+    else process.env.R2_ENDPOINT = prevR2;
+  }
 });

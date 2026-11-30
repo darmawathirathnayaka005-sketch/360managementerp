@@ -26,6 +26,7 @@ import {
   computeTrialBalance,
   formatLKR,
   getTodayISO,
+  resolveAccountingLinks,
 } from '../../utils/accounting';
 import {
   buildReportExportDataset,
@@ -94,9 +95,10 @@ export function ReportsView({
     startDate,
     endDate,
   });
+  const links = resolveAccountingLinks(settings, ledgers);
   const asOf = endDate || getTodayISO();
-  const arAging = computeARAgingReport(sales, asOf, brandScope);
-  const apAging = computeAPAgingReport(expenses, asOf, brandScope);
+  const arAging = computeARAgingReport(sales, asOf, brandScope, links.arAccountCode);
+  const apAging = computeAPAgingReport(expenses, asOf, brandScope, links.apAccountCode);
 
   const filteredTasks =
     brandScope === 'ALL' ? tasks : tasks.filter((t) => t.brand === brandScope);
@@ -408,7 +410,7 @@ export function ReportsView({
 
               <div>
                 <h3 className="font-bold text-slate-900 border-b border-slate-200 pb-2 mb-2">
-                  Assets (Banks, A/R, Vendor Advances, Staff Advances, Fixed Assets)
+                  Assets (Cash/Banks, A/R {links.arAccountCode}, Vendor Adv {links.vendorAdvanceAccountCode}, Staff Adv {links.staffAdvanceAccountCode}, Fixed Assets)
                 </h3>
                 {bs.assets
                   .filter((a) => a.balance !== 0)
@@ -434,7 +436,7 @@ export function ReportsView({
 
               <div>
                 <h3 className="font-bold text-slate-900 border-b border-slate-200 pb-2 mb-2">
-                  Liabilities (A/P, Client Advances Held, EPF/ETF, Tax Payables)
+                  Liabilities (A/P {links.apAccountCode}, Client Adv {links.clientAdvanceAccountCode}, EPF {links.epfPayableCode}, ETF {links.etfPayableCode}, Salaries {links.salariesPayableCode})
                 </h3>
                 {bs.liabilities
                   .filter((l) => l.balance !== 0)

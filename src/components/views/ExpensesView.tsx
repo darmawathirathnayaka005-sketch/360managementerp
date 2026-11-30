@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BellRing, CalendarClock, Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import type {
+  BrandDefinition,
   BrandName,
   ComputedLedger,
   EmployeeRecord,
@@ -8,19 +9,23 @@ import type {
   ExpenseCategory,
   ExpenseEntryType,
   ExpenseRecord,
+  ModuleId,
   PaymentMethod,
   RecurringFrequency,
   RecurringObligation,
   SplitAllocationLine,
   VendorRecord,
 } from '../../types/erp';
-import { EXPENSE_CATEGORIES, EXPENSE_ENTRY_TYPES, PAYMENT_METHODS } from '../../types/erp';
+import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '../../types/erp';
 import {
   daysBetween,
   downloadCSV,
   formatLKR,
-  getAutoExpenseLedgers,
+  getAllExpenseTransactionTypes,
+  getReconcilableLedgers,
   getTodayISO,
+  resolveAccountingLinks,
+  resolveAutoExpenseLedgers,
   validateBalancedSplits,
 } from '../../utils/accounting';
 import { downloadVoucherDocument } from '../../utils/documentDownload';
@@ -32,8 +37,10 @@ interface ExpensesViewProps {
   vendors: VendorRecord[];
   employees: EmployeeRecord[];
   ledgers: ComputedLedger[];
+  brands?: BrandDefinition[];
   allowedBrands: BrandName[];
   settings?: ErpSettings;
+  onNavigate?: (tab: ModuleId) => void;
   onSaveExpense: (
     input: Omit<ExpenseRecord, 'id' | 'ownerId' | 'reconciled' | 'creatorName'> & { id?: string }
   ) => Promise<void>;
@@ -52,8 +59,10 @@ export function ExpensesView({
   vendors,
   employees,
   ledgers,
+  brands = [],
   allowedBrands,
   settings,
+  onNavigate,
   onSaveExpense,
   onDeleteExpense,
   onPrintExpense,
@@ -68,19 +77,30 @@ export function ExpensesView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ExpenseRecord | null>(null);
 
-  const drCandidateLedgers = ledgers.filter(
-    (l) => l.category === 'Expense' || l.category === 'Asset' || l.category === 'Liability'
-  );
-  const crCandidateLedgers = ledgers.filter(
-    (l) => l.category === 'Asset' || l.category === 'Liability'
-  );
+  const links = resolveAccountingLinks(settings, ledgers);
+  const expenseTypeOptions = getAllExpenseTransactionTypes(settings);
+  const bankLedgers = getReconcilableLedgers(ledgers, settings);
+  const defaultBank = links.defaultBankCode || bankLedgers[0]?.code || '1010';
+  const defaultBrandName = allowedBrands[0] || 'BizFin corporate';
+
+  const getBrandDefaults = (brandName: string) => {
+    const b = brands.find((item) => item.name === brandName);
+    return {
+      bank: b?.defaultBankLedger || defaultBank,
+      expense: b?.defaultExpenseLedger || '6040',
+    };
+  };
+
+  const isRecommendedDr = (l: ComputedLedger) =>
+    l.category === 'Expense' || l.category === 'Asset' || l.category === 'Liability';
+  const isRecommendedCr = (l: ComputedLedger) =>
+    l.category === 'Asset' || l.category === 'Liability';
   const expenseOnlyLedgers = ledgers.filter((l) => l.category === 'Expense');
-  const bankLedgers = ledgers.filter((l) => l.code.startsWith('10'));
 
   const [entryType, setEntryType] = useState<ExpenseEntryType>('expense');
   const [title, setTitle] = useState('');
   const [vendor, setVendor] = useState('');
-  const [brand, setBrand] = useState<BrandName>(allowedBrands[0] || 'BizFin corporate');
+  const [brand, setBrand] = useState<BrandName>(defaultBrandName);
   const [category, setCategory] = useState<ExpenseCategory>('Operational');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => getTodayISO());
@@ -88,7 +108,7 @@ export function ExpensesView({
   const [billRef, setBillRef] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('Bank Transfer');
   const [ledgerCode, setLedgerCode] = useState('6040');
-  const [account, setAccount] = useState('1010');
+  const [account, setAccount] = useState(defaultBank);
   const [expSearch, setExpSearch] = useState('');
   const [paySearch, setPaySearch] = useState('');
   const [splitMode, setSplitMode] = useState(false);
@@ -104,15 +124,26 @@ export function ExpensesView({
   const [recCategory, setRecCategory] = useState<ExpenseCategory>('Software & IT');
   const [recAmount, setRecAmount] = useState('');
   const [recLedgerCode, setRecLedgerCode] = useState('6030');
-  const [recPayAccount, setRecPayAccount] = useState('1010');
+  const [recPayAccount, setRecPayAccount] = useState(defaultBank);
   const [recFrequency, setRecFrequency] = useState<RecurringFrequency>('Monthly');
   const [recDueDay, setRecDueDay] = useState('25');
   const [recNotifyDays, setRecNotifyDays] = useState('7');
   const [recNextDue, setRecNextDue] = useState(() => getTodayISO());
   const [recNotes, setRecNotes] = useState('');
 
-  const applyAutoMapping = (nextType: ExpenseEntryType, bank = '1010', exp = '6040') => {
-    const mapped = getAutoExpenseLedgers(nextType, bank, exp);
+  const applyAutoMapping = (
+    nextType: ExpenseEntryType,
+    targetBrand = brand,
+    bank?: string,
+    exp?: string
+  ) => {
+    const bDefs = getBrandDefaults(targetBrand);
+    const mapped = resolveAutoExpenseLedgers(nextType, {
+      bankAccountCode: bank || bDefs.bank,
+      expenseLedgerCode: exp || bDefs.expense,
+      settings,
+      ledgers,
+    });
     setLedgerCode(mapped.ledgerCode);
     setAccount(mapped.account);
   };
@@ -130,18 +161,19 @@ export function ExpensesView({
   });
 
   const openCreate = () => {
+    const startBrand = allowedBrands[0] || 'BizFin corporate';
     setEditing(null);
     setEntryType('expense');
     setTitle('');
     setVendor('');
-    setBrand(allowedBrands[0] || 'BizFin corporate');
+    setBrand(startBrand);
     setCategory('Operational');
     setAmount('');
     setDate(getTodayISO());
     setDueDate('');
     setBillRef('');
     setMethod('Bank Transfer');
-    applyAutoMapping('expense', '1010', '6040');
+    applyAutoMapping('expense', startBrand);
     setExpSearch('');
     setPaySearch('');
     setSplitMode(false);
@@ -255,7 +287,7 @@ export function ExpensesView({
     setRecCategory('Software & IT');
     setRecAmount('');
     setRecLedgerCode('6030');
-    setRecPayAccount('1010');
+    setRecPayAccount(defaultBank);
     setRecFrequency('Monthly');
     setRecDueDay('25');
     setRecNotifyDays('7');
@@ -336,18 +368,23 @@ export function ExpensesView({
     );
   };
 
-  const matchingDrLedgers = drCandidateLedgers.filter(
+  const drMatches = ledgers.filter(
     (l) =>
       l.name.toLowerCase().includes(expSearch.toLowerCase()) ||
       l.code.toLowerCase().includes(expSearch.toLowerCase())
   );
-  const matchingCrLedgers = crCandidateLedgers.filter(
+  const recommendedDrLedgers = drMatches.filter(isRecommendedDr);
+  const otherDrLedgers = drMatches.filter((l) => !isRecommendedDr(l));
+
+  const crMatches = ledgers.filter(
     (l) =>
       l.name.toLowerCase().includes(paySearch.toLowerCase()) ||
       l.code.toLowerCase().includes(paySearch.toLowerCase())
   );
+  const recommendedCrLedgers = crMatches.filter(isRecommendedCr);
+  const otherCrLedgers = crMatches.filter((l) => !isRecommendedCr(l));
 
-  const activeTypeMeta = EXPENSE_ENTRY_TYPES.find((t) => t.id === entryType);
+  const activeTypeMeta = expenseTypeOptions.find((t) => t.id === entryType);
   const today = getTodayISO();
 
   return (
@@ -401,7 +438,7 @@ export function ExpensesView({
                 className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800"
               >
                 <option value="ALL">All Types</option>
-                {EXPENSE_ENTRY_TYPES.map((t) => (
+                {expenseTypeOptions.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.label}
                   </option>
@@ -459,7 +496,7 @@ export function ExpensesView({
                   {filtered.map((e) => {
                     const drName = ledgers.find((l) => l.code === e.ledgerCode)?.name || e.ledgerCode;
                     const crName = ledgers.find((l) => l.code === e.account)?.name || e.account;
-                    const typeInfo = EXPENSE_ENTRY_TYPES.find((t) => t.id === (e.entryType || 'expense'));
+                    const typeInfo = expenseTypeOptions.find((t) => t.id === (e.entryType || 'expense'));
                     return (
                       <tr key={e.id} className="hover:bg-slate-50">
                         <td className="py-3 px-4">
@@ -714,24 +751,34 @@ export function ExpensesView({
               )}
 
               <div>
-                <label htmlFor="expEntryType" className="block text-xs font-semibold text-slate-600 mb-1">
-                  QuickBooks Transaction Type (Auto DR/CR Mapping)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="expEntryType" className="block text-xs font-semibold text-slate-600">
+                    Transaction Type (Auto-Suggested DR / CR)
+                  </label>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        onNavigate('settings');
+                      }}
+                      className="text-[11px] font-semibold text-brand-600 hover:underline cursor-pointer"
+                    >
+                      Customize Types &amp; Default Accounts
+                    </button>
+                  )}
+                </div>
                 <select
                   id="expEntryType"
                   value={entryType}
                   onChange={(e) => {
                     const nextType = e.target.value as ExpenseEntryType;
                     setEntryType(nextType);
-                    applyAutoMapping(
-                      nextType,
-                      account.startsWith('10') ? account : '1010',
-                      ledgerCode.startsWith('5') || ledgerCode.startsWith('6') ? ledgerCode : '6040'
-                    );
+                    applyAutoMapping(nextType, brand);
                   }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900"
                 >
-                  {EXPENSE_ENTRY_TYPES.map((t) => (
+                  {expenseTypeOptions.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>
@@ -739,7 +786,7 @@ export function ExpensesView({
                 </select>
                 {activeTypeMeta && (
                   <div className="mt-1.5 text-[11px] font-mono text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
-                    {activeTypeMeta.hint}
+                    Suggested: {activeTypeMeta.hint} (You can customize DR/CR ledgers below)
                   </div>
                 )}
               </div>
@@ -817,7 +864,13 @@ export function ExpensesView({
                   <select
                     id="expBrandInput"
                     value={brand}
-                    onChange={(e) => setBrand(e.target.value as BrandName)}
+                    onChange={(e) => {
+                      const nextBrand = e.target.value as BrandName;
+                      setBrand(nextBrand);
+                      if (!editing) {
+                        applyAutoMapping(entryType, nextBrand);
+                      }
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
                   >
                     <option value="All Brands">All Brands</option>
@@ -915,7 +968,7 @@ export function ExpensesView({
 
                   <div>
                     <label htmlFor="expLedgerInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Debit Ledger (Expense / 1200 Vendor Advance / 1300 Staff Advance / 2000 A/P)
+                      Debit Ledger (DR — Auto-Suggested, Editable to Any Account)
                     </label>
                     <input
                       type="text"
@@ -932,17 +985,30 @@ export function ExpensesView({
                       onChange={(e) => setLedgerCode(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-b-lg px-3 py-2 text-xs text-slate-900"
                     >
-                      {matchingDrLedgers.map((l) => (
-                        <option key={l.code} value={l.code}>
-                          {l.code} — {l.name} ({l.category})
-                        </option>
-                      ))}
+                      {recommendedDrLedgers.length > 0 && (
+                        <optgroup label="Recommended Ledgers">
+                          {recommendedDrLedgers.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherDrLedgers.length > 0 && (
+                        <optgroup label="All Chart of Accounts">
+                          {otherDrLedgers.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
 
                   <div>
                     <label htmlFor="expPayAccInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Credit Ledger (Bank / Cash / 2000 A/P / 1200 Vendor Advance)
+                      Credit Ledger (CR — Auto-Suggested, Editable to Any Account)
                     </label>
                     <input
                       type="text"
@@ -959,11 +1025,24 @@ export function ExpensesView({
                       onChange={(e) => setAccount(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-b-lg px-3 py-2 text-xs text-slate-900"
                     >
-                      {matchingCrLedgers.map((l) => (
-                        <option key={l.code} value={l.code}>
-                          {l.code} — {l.name} ({l.category})
-                        </option>
-                      ))}
+                      {recommendedCrLedgers.length > 0 && (
+                        <optgroup label="Recommended Ledgers">
+                          {recommendedCrLedgers.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherCrLedgers.length > 0 && (
+                        <optgroup label="All Chart of Accounts">
+                          {otherCrLedgers.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.code} — {l.name} ({l.category})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 </>

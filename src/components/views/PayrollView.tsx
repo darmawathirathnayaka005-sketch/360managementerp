@@ -18,10 +18,18 @@ import type {
   EmployeeRecord,
   ErpSettings,
   ExpenseRecord,
+  ModuleId,
   PayrollRun,
   PayrollSlipLine,
 } from '../../types/erp';
-import { computePayrollPreview, formatLKR, getTodayISO } from '../../utils/accounting';
+import {
+  computePayrollPreview,
+  formatLKR,
+  getReconcilableLedgers,
+  getTodayISO,
+  resolveAccountingLinks,
+  type PayrollSettlementMode,
+} from '../../utils/accounting';
 import { downloadPayslipDocument } from '../../utils/documentDownload';
 import {
   buildPayrollSheetDataset,
@@ -39,7 +47,19 @@ interface PayrollViewProps {
   ledgers: ComputedLedger[];
   settings: ErpSettings;
   onGeneratePayroll: (month: string, brand: string) => Promise<void>;
-  onPostPayrollToAccounting: (run: PayrollRun, payAccountCode?: string) => Promise<void>;
+  onPostPayrollToAccounting: (
+    run: PayrollRun,
+    payAccountCode?: string,
+    mode?: PayrollSettlementMode
+  ) => Promise<void>;
+  onSettlePayrollLiability?: (params: {
+    kind: 'salaries' | 'epf' | 'etf';
+    amount: number;
+    payAccountCode: string;
+    brand: string;
+    month?: string;
+  }) => Promise<void>;
+  onNavigate?: (tab: ModuleId) => void;
   onDeletePayrollRun: (id: string) => void;
   onPrintPayslip: (slip: { run: PayrollRun; line: PayrollSlipLine }) => void;
 }
@@ -55,18 +75,36 @@ export function PayrollView({
   settings,
   onGeneratePayroll,
   onPostPayrollToAccounting,
+  onSettlePayrollLiability,
+  onNavigate,
   onDeletePayrollRun,
   onPrintPayslip,
 }: PayrollViewProps) {
+  const links = resolveAccountingLinks(settings, ledgers);
+  const bankLedgers = getReconcilableLedgers(ledgers, settings);
+
   const [selectedMonth, setSelectedMonth] = useState(() => getTodayISO().slice(0, 7));
   const [selectedBrand, setSelectedBrand] = useState<string>(
     allowedBrands.includes('Hire Now Lanka') ? 'Hire Now Lanka' : allowedBrands[0] || 'Hire Now Lanka'
   );
-  const [payAccountCode, setPayAccountCode] = useState('1010');
+  const [payAccountCode, setPayAccountCode] = useState(
+    links.defaultBankCode || bankLedgers[0]?.code || '1010'
+  );
+  const [settlementMode, setSettlementMode] = useState<PayrollSettlementMode>('direct_bank');
   const [activeRunId, setActiveRunId] = useState<string | null>(payrollRuns[0]?.id || null);
 
-  const bankLedgers = ledgers.filter((l) => l.code.startsWith('10') && l.code !== '1000');
+  const activePayAccount = bankLedgers.some((b) => b.code === payAccountCode)
+    ? payAccountCode
+    : links.defaultBankCode || bankLedgers[0]?.code || '1010';
   const brandDef = brands.find((b) => b.name === selectedBrand);
+
+  const activeSalaryCode =
+    brandDef?.defaultSalaryLedger ||
+    (selectedBrand === 'Hire Now Lanka' ? links.manpowerWagesExpenseCode : links.salariesExpenseCode);
+  const activeOtCode = brandDef?.defaultOtLedger || links.otExpenseCode;
+  const salariesPayableBal = ledgers.find((l) => l.code === links.salariesPayableCode)?.balance || 0;
+  const epfPayableBal = ledgers.find((l) => l.code === links.epfPayableCode)?.balance || 0;
+  const etfPayableBal = ledgers.find((l) => l.code === links.etfPayableCode)?.balance || 0;
 
   const livePreview = useMemo(
     () =>
@@ -109,7 +147,7 @@ export function PayrollView({
       {/* Payroll Generator Controls */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             <div>
               <label htmlFor="prMonth" className="block text-xs font-semibold text-slate-600 mb-1">
                 Payroll Month
@@ -141,11 +179,11 @@ export function PayrollView({
             </div>
             <div>
               <label htmlFor="prBank" className="block text-xs font-semibold text-slate-600 mb-1">
-                Disbursement Bank Account
+                Disbursement Bank / Cash Account
               </label>
               <select
                 id="prBank"
-                value={payAccountCode}
+                value={activePayAccount}
                 onChange={(e) => setPayAccountCode(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
               >
@@ -154,6 +192,22 @@ export function PayrollView({
                     {l.code} — {l.name}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="prPostMode" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ledger Posting Mode
+              </label>
+              <select
+                id="prPostMode"
+                value={settlementMode}
+                onChange={(e) => setSettlementMode(e.target.value as PayrollSettlementMode)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900"
+              >
+                <option value="direct_bank">Direct Bank Disbursement</option>
+                <option value="accrued_payable">
+                  Accrue to Salaries Payable ({links.salariesPayableCode})
+                </option>
               </select>
             </div>
           </div>
@@ -227,6 +281,91 @@ export function PayrollView({
             </div>
           </div>
         </div>
+        {/* Live COA Mapping & Statutory Liability Settlement */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-slate-600 font-mono">
+            <span className="font-sans font-semibold text-slate-700">Active COA Links:</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100">Salary {activeSalaryCode}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100">OT {activeOtCode}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100">Er EPF/ETF {links.epfEmployerExpenseCode}</span>
+            <span className="px-2 py-0.5 rounded bg-slate-100">Adv {links.staffAdvanceAccountCode}</span>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="font-sans font-semibold text-brand-600 hover:underline cursor-pointer ml-1"
+              >
+                Configure Links
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-500">
+              Salaries Payable ({links.salariesPayableCode}):{' '}
+              <strong className="font-mono text-slate-900">{formatLKR(salariesPayableBal)}</strong>
+            </span>
+            {onSettlePayrollLiability && salariesPayableBal > 0.01 && (
+              <button
+                type="button"
+                onClick={() =>
+                  void onSettlePayrollLiability({
+                    kind: 'salaries',
+                    amount: salariesPayableBal,
+                    payAccountCode: activePayAccount,
+                    brand: selectedBrand,
+                    month: selectedMonth,
+                  })
+                }
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-900 text-white font-semibold cursor-pointer"
+              >
+                Settle Salaries
+              </button>
+            )}
+            <span className="text-slate-500 ml-1">
+              EPF ({links.epfPayableCode}):{' '}
+              <strong className="font-mono text-slate-900">{formatLKR(epfPayableBal)}</strong>
+            </span>
+            {onSettlePayrollLiability && epfPayableBal > 0.01 && (
+              <button
+                type="button"
+                onClick={() =>
+                  void onSettlePayrollLiability({
+                    kind: 'epf',
+                    amount: epfPayableBal,
+                    payAccountCode: activePayAccount,
+                    brand: selectedBrand,
+                    month: selectedMonth,
+                  })
+                }
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+              >
+                Remit EPF
+              </button>
+            )}
+            <span className="text-slate-500 ml-1">
+              ETF ({links.etfPayableCode}):{' '}
+              <strong className="font-mono text-slate-900">{formatLKR(etfPayableBal)}</strong>
+            </span>
+            {onSettlePayrollLiability && etfPayableBal > 0.01 && (
+              <button
+                type="button"
+                onClick={() =>
+                  void onSettlePayrollLiability({
+                    kind: 'etf',
+                    amount: etfPayableBal,
+                    payAccountCode: activePayAccount,
+                    brand: selectedBrand,
+                    month: selectedMonth,
+                  })
+                }
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+              >
+                Remit ETF
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Saved Payroll Runs & Accounting Integration */}
@@ -237,7 +376,7 @@ export function PayrollView({
               Saved Payroll Runs &amp; Ledger Posting ({payrollRuns.length})
             </h2>
             <p className="text-xs text-slate-500">
-              Link brand payroll runs directly to Salary Expense (5020/6010), EPF Payable (2100), ETF Payable (2110) &amp; Staff Advances (1300).
+              Posts a single balanced split voucher linking Salaries ({activeSalaryCode}), OT ({activeOtCode}), Employer EPF/ETF ({links.epfEmployerExpenseCode}), EPF Payable ({links.epfPayableCode}), ETF Payable ({links.etfPayableCode}) &amp; Staff Advances ({links.staffAdvanceAccountCode}).
             </p>
           </div>
         </div>
@@ -286,7 +425,7 @@ export function PayrollView({
                     {run.postedToAccounting ? (
                       <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Posted ({run.expenseRef})
+                        Posted ({run.expenseRef || run.journalRef})
                       </span>
                     ) : (
                       <span className="text-amber-600 font-semibold">Draft (Not Posted)</span>
@@ -296,7 +435,7 @@ export function PayrollView({
                     {!run.postedToAccounting && (
                       <button
                         type="button"
-                        onClick={() => onPostPayrollToAccounting(run, payAccountCode)}
+                        onClick={() => onPostPayrollToAccounting(run, activePayAccount, settlementMode)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer mr-1.5"
                       >
                         <Landmark className="w-3 h-3" />

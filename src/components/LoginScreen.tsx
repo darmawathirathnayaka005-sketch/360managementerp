@@ -5,11 +5,9 @@ import {
   Building2,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   Mail,
   ShieldCheck,
-  UserPlus,
 } from 'lucide-react';
 import { DEFAULT_BRANDS } from '../types/erp';
 
@@ -18,22 +16,16 @@ const SYSTEM_WORDMARK_LOGO = '/assets/aistudio/360_Logo_-_Black_Text__PNG__a5751
 interface LoginScreenProps {
   tursoConfigured: boolean;
   r2Configured: boolean;
-  needsAdminSetup: boolean;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
-  onClaimAdmin: (name: string, email: string, password: string) => Promise<void>;
   authError: string | null;
 }
 
 export function LoginScreen({
   tursoConfigured,
   r2Configured,
-  needsAdminSetup,
   onEmailSignIn,
-  onClaimAdmin,
   authError,
 }: LoginScreenProps) {
-  const [setupMode, setSetupMode] = useState(needsAdminSetup);
-  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,11 +36,7 @@ export function LoginScreen({
     if (!email.trim() || !password) return;
     setSubmitting(true);
     try {
-      if (setupMode && needsAdminSetup) {
-        await onClaimAdmin(fullName.trim() || 'Administrator', email.trim(), password);
-      } else {
-        await onEmailSignIn(email.trim(), password);
-      }
+      await onEmailSignIn(email.trim(), password);
     } finally {
       setSubmitting(false);
     }
@@ -96,7 +84,7 @@ export function LoginScreen({
             <span>Enterprise Accounting &amp; Multi-Brand ERP</span>
           </div>
           <h1 className="text-2xl sm:text-4xl font-bold text-slate-900 tracking-tight leading-tight text-balance">
-            QuickBooks-grade double-entry accounting &amp; service ERP for{' '}
+            Enterprise double-entry accounting &amp; service ERP for{' '}
             <span className="text-brand-600">360management</span>.
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
@@ -132,22 +120,11 @@ export function LoginScreen({
         <div className="w-full max-w-md bg-white border border-red-100 rounded-2xl shadow-lg shadow-red-950/5 p-6 sm:p-8 space-y-5">
           <div className="space-y-1.5 border-b border-red-100 pb-4">
             <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              {setupMode && needsAdminSetup ? (
-                <>
-                  <UserPlus className="w-5 h-5 text-brand-600" />
-                  <span>Claim Administrator Account</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-5 h-5 text-brand-600" />
-                  <span>Sign in to ERP Workspace</span>
-                </>
-              )}
+              <ShieldCheck className="w-5 h-5 text-brand-600" />
+              <span>Sign in to ERP Workspace</span>
             </h2>
             <p className="text-xs text-slate-500">
-              {setupMode && needsAdminSetup
-                ? 'First-run setup: create the root administrator account with full access.'
-                : 'Sign in with your authorized corporate email and password to access your cloud ERP.'}
+              Sign in with your authorized corporate email and password to access your cloud ERP.
             </p>
           </div>
 
@@ -159,31 +136,8 @@ export function LoginScreen({
               </div>
               <p>
                 System storage and authentication services are currently offline. Contact your system
-                administrator to complete environment setup.
+                administrator to configure Turso &amp; R2 environment variables in Netlify.
               </p>
-            </div>
-          )}
-
-          {tursoConfigured && needsAdminSetup && (
-            <div className="flex rounded-lg bg-red-50/70 p-1 border border-red-100 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setSetupMode(true)}
-                className={`flex-1 py-1.5 rounded-md cursor-pointer transition-colors ${
-                  setupMode ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:text-brand-700'
-                }`}
-              >
-                First-Run Admin Claim
-              </button>
-              <button
-                type="button"
-                onClick={() => setSetupMode(false)}
-                className={`flex-1 py-1.5 rounded-md cursor-pointer transition-colors ${
-                  !setupMode ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:text-brand-700'
-                }`}
-              >
-                Existing User Sign In
-              </button>
             </div>
           )}
 
@@ -197,26 +151,6 @@ export function LoginScreen({
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {setupMode && needsAdminSetup && (
-              <div>
-                <label htmlFor="loginFullName" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Administrator Full Name
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
-                  <input
-                    id="loginFullName"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Yasas Dananjaya"
-                    className="w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
-                  />
-                </div>
-              </div>
-            )}
-
             <div>
               <label htmlFor="loginEmail" className="block text-xs font-semibold text-slate-700 mb-1">
                 Corporate Email Address
@@ -246,11 +180,11 @@ export function LoginScreen({
                   id="loginPassword"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={setupMode && needsAdminSetup ? 6 : 1}
-                  autoComplete={setupMode && needsAdminSetup ? 'new-password' : 'current-password'}
+                  minLength={1}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={setupMode && needsAdminSetup ? 'Minimum 6 characters' : 'Enter password'}
+                  placeholder="Enter password"
                   className="w-full bg-white border border-slate-300 rounded-lg pl-9 pr-9 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
                 />
                 <button
@@ -269,13 +203,7 @@ export function LoginScreen({
               disabled={submitting || !tursoConfigured}
               className="w-full flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm py-2.5 px-4 rounded-lg shadow-sm transition-colors cursor-pointer"
             >
-              <span>
-                {submitting
-                  ? 'Authenticating...'
-                  : setupMode && needsAdminSetup
-                  ? 'Create Admin & Launch Cloud ERP'
-                  : 'Sign In to Cloud ERP'}
-              </span>
+              <span>{submitting ? 'Authenticating...' : 'Sign In to Cloud ERP'}</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           </form>
