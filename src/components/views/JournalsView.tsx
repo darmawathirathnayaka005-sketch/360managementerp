@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Download, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Download, Layers, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import type { BrandName, ComputedLedger, JournalEntry, SplitAllocationLine } from '../../types/erp';
-import { downloadCSV, formatLKR, validateBalancedSplits } from '../../utils/accounting';
+import { downloadCSV, formatLKR, getTodayISO, validateBalancedSplits } from '../../utils/accounting';
 import { SplitLinesEditor } from '../SplitLinesEditor';
 
 interface JournalsViewProps {
@@ -141,6 +141,31 @@ export function JournalsView({
     setModalOpen(false);
   };
 
+  const openReverse = (j: JournalEntry) => {
+    setEditing(null);
+    setDate(getTodayISO());
+    setBrand(j.brand);
+    setDescription(`Reversal of ${j.id}: ${j.description}`.slice(0, 240));
+    setDrLedger(j.crLedger);
+    setCrLedger(j.drLedger);
+    setAmount(String(j.amount));
+    if (j.splitLines && j.splitLines.length > 0) {
+      setSplitMode(true);
+      setSplitLines(
+        j.splitLines.map((ln) => ({
+          ...ln,
+          side: ln.side === 'DR' ? 'CR' : 'DR',
+          memo: ln.memo ? `Reversal: ${ln.memo}` : `Reversal of ${j.id}`,
+        }))
+      );
+    } else {
+      setSplitMode(false);
+      setSplitLines([]);
+    }
+    setFormError(null);
+    setModalOpen(true);
+  };
+
   const handleExport = () => {
     downloadCSV(
       ['Journal Ref', 'Date', 'Brand', 'Description', 'Debit Ledger', 'Credit Ledger', 'Amount (LKR)', 'Posted By'],
@@ -254,6 +279,15 @@ export function JournalsView({
                       {formatLKR(j.amount)}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openReverse(j)}
+                        aria-label={`Reverse journal ${j.id}`}
+                        title="Create Reversing (Contra) Entry"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 mr-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEdit(j)}

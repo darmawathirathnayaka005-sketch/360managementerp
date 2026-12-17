@@ -574,6 +574,149 @@ export function computeLedgerBalances(
   return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
 }
 
+export function computeLedgerBalancesAsOf(
+  ledgers: LedgerAccount[],
+  sales: SaleRecord[],
+  expenses: ExpenseRecord[],
+  journals: JournalEntry[],
+  asOfDate?: string
+): ComputedLedger[] {
+  if (!asOfDate) {
+    return computeLedgerBalances(ledgers, sales, expenses, journals);
+  }
+  const filteredSales = sales.filter((s) => !s.date || s.date <= asOfDate);
+  const filteredExpenses = expenses.filter((e) => !e.date || e.date <= asOfDate);
+  const filteredJournals = journals.filter((j) => !j.date || j.date <= asOfDate);
+  return computeLedgerBalances(ledgers, filteredSales, filteredExpenses, filteredJournals);
+}
+
+export interface AccountingIntegrityIssue {
+  code: 'OPENING_IMBALANCE' | 'UNBALANCED_VOUCHER' | 'ORPHAN_LEDGER' | 'SELF_POSTING' | 'EQUATION_MISMATCH';
+  severity: 'error' | 'warning';
+  voucherId?: string;
+  message: string;
+}
+
+export interface AccountingIntegrityReport {
+  isHealthy: boolean;
+  totalTransactionsChecked: number;
+  openingDebits: number;
+  openingCredits: number;
+  openingBalanceDiff: number;
+  trialBalanceDiff: number;
+  equationDiff: number;
+  unbalancedCount: number;
+  orphanLedgerCount: number;
+  selfPostingCount: number;
+  issues: AccountingIntegrityIssue[];
+}
+
+export function computeAccountingIntegrity(
+  ledgers: LedgerAccount[],
+  sales: SaleRecord[],
+  expenses: ExpenseRecord[],
+  journals: JournalEntry[]
+): AccountingIntegrityReport {
+  const issues: AccountingIntegrityIssue[] = [];
+  const ledgerCodes = new Set(ledgers.map((l) => l.code));
+
+  // 1. Verify Opening Balances Equilibrium (DR Openings == CR Openings)
+  let openingDebits = 0;
+  let openingCredits = 0;
+  for (const l of ledgers) {
+    const ob = roundMoney(Number(l.openingBalance) || 0);
+    if (ob === 0) continue;
+    if (isDebitNormal(l.category)) {
+      if (ob >= 0) openingDebits = roundMoney(openingDebits + ob);
+      else openingCredits = roundMoney(openingCredits + Math.abs(ob));
+    } else {
+      if (ob >= 0) openingCredits = roundMoney(openingCredits + ob);
+      else openingDebits = roundMoney(openingDebits + Math.abs(ob));
+    }
+  }
+  const openingBalanceDiff = roundMoney(openingDebits - openingCredits);
+  if (Math.abs(openingBalanceDiff) >= 0.01) {
+    issues.push({
+      code: 'OPENING_IMBALANCE',
+      severity: 'error',
+      message: `Opening balances are out of balance by ${formatLKR(Math.abs(openingBalanceDiff))} (DR ${formatLKR(openingDebits)} vs CR ${formatLKR(openingCredits)}). Adjust Opening Equity (3000) or account opening balances.`,
+    });
+  }
+
+  let unbalancedCount = 0;
+  let orphanLedgerCount = 0;
+  let selfPostingCount = 0;
+
+  const inspectVoucher = (id: string, kind: string, lines: SplitAllocationLine[]) => {
+    const check = validateBalancedSplits(lines);
+    if (!check.isBalanced) {
+      unbalancedCount += 1;
+      issues.push({
+        code: 'UNBALANCED_VOUCHER',
+        severity: 'error',
+        voucherId: id,
+        message: `${kind} ${id} is unbalanced: DR ${formatLKR(check.totalDebits)} vs CR ${formatLKR(check.totalCredits)}.`,
+      });
+    }
+    for (const ln of lines) {
+      if (!ledgerCodes.has(ln.ledgerCode)) {
+        orphanLedgerCount += 1;
+        issues.push({
+          code: 'ORPHAN_LEDGER',
+          severity: 'error',
+          voucherId: id,
+          message: `${kind} ${id} posts to missing ledger code "${ln.ledgerCode}".`,
+        });
+      }
+    }
+    if (
+      lines.length === 2 &&
+      lines[0].ledgerCode === lines[1].ledgerCode &&
+      lines[0].side !== lines[1].side
+    ) {
+      selfPostingCount += 1;
+      issues.push({
+        code: 'SELF_POSTING',
+        severity: 'warning',
+        voucherId: id,
+        message: `${kind} ${id} debits and credits the same account (${lines[0].ledgerCode}).`,
+      });
+    }
+  };
+
+  for (const s of sales) inspectVoucher(s.id, 'Sale/Receipt', getSalePostingLines(s));
+  for (const e of expenses) inspectVoucher(e.id, 'Expense/Bill', getExpensePostingLines(e));
+  for (const j of journals) inspectVoucher(j.id, 'Journal', getJournalPostingLines(j));
+
+  const computed = computeLedgerBalances(ledgers, sales, expenses, journals);
+  const tb = computeTrialBalance(computed);
+  const bs = computeBalanceSheet(computed);
+  const equationDiff = roundMoney(bs.totalAssets - bs.totalLiabilitiesAndEquity);
+
+  if (Math.abs(equationDiff) >= 0.01) {
+    issues.push({
+      code: 'EQUATION_MISMATCH',
+      severity: 'error',
+      message: `Balance Sheet equation variance of ${formatLKR(Math.abs(equationDiff))} detected (Assets ${formatLKR(bs.totalAssets)} vs L+E ${formatLKR(bs.totalLiabilitiesAndEquity)}).`,
+    });
+  }
+
+  const hasErrors = issues.some((i) => i.severity === 'error');
+  return {
+    isHealthy: !hasErrors && tb.isBalanced && bs.isBalanced,
+    totalTransactionsChecked: sales.length + expenses.length + journals.length,
+    openingDebits,
+    openingCredits,
+    openingBalanceDiff,
+    trialBalanceDiff: tb.difference,
+    equationDiff,
+    unbalancedCount,
+    orphanLedgerCount,
+    selfPostingCount,
+    issues,
+  };
+}
+
 export interface TrialBalanceRow {
   code: string;
   name: string;
@@ -802,14 +945,24 @@ export function computeBalanceSheet(computedLedgers: ComputedLedger[]): BalanceS
 export function computeTasksWithPayments(
   tasks: ServiceTask[],
   sales: SaleRecord[],
-  todayIso = getTodayISO()
+  todayIso = getTodayISO(),
+  arAccountCode = '1100'
 ): ComputedTask[] {
   const paidByTask = new Map<string, number>();
   for (const s of sales) {
     if (!s.taskId) continue;
     // Unpaid A/R invoices and advance recognition transfers should not double-count cash received
     if (s.entryType === 'invoice' || s.entryType === 'apply_advance') continue;
-    paidByTask.set(s.taskId, roundMoney((paidByTask.get(s.taskId) || 0) + (Number(s.amount) || 0)));
+    let collected = Number(s.amount) || 0;
+    if (Array.isArray(s.splitLines) && s.splitLines.length > 0) {
+      const nonArDebits = s.splitLines
+        .filter((ln) => ln.side === 'DR' && ln.ledgerCode !== arAccountCode)
+        .reduce((sum, ln) => roundMoney(sum + (Number(ln.amount) || 0)), 0);
+      collected = nonArDebits;
+    }
+    if (collected > 0) {
+      paidByTask.set(s.taskId, roundMoney((paidByTask.get(s.taskId) || 0) + collected));
+    }
   }
 
   return tasks.map((t) => {
@@ -1145,6 +1298,7 @@ export function computeARAgingReport(
 
   for (const s of sales) {
     if (brandFilter && s.brand !== brandFilter) continue;
+    if (asOfDate && s.date && s.date > asOfDate) continue;
     const key = s.client.trim() || 'Unknown Client';
     const lines = getSalePostingLines(s);
     const arDr = lines.filter((l) => l.ledgerCode === arAccountCode && l.side === 'DR').reduce((sum, l) => sum + l.amount, 0);
@@ -1209,6 +1363,7 @@ export function computeAPAgingReport(
 
   for (const e of expenses) {
     if (brandFilter && e.brand !== brandFilter) continue;
+    if (asOfDate && e.date && e.date > asOfDate) continue;
     const key = (e.vendor || e.title).trim() || 'Unknown Vendor';
     const lines = getExpensePostingLines(e);
     const apCr = lines.filter((l) => l.ledgerCode === apAccountCode && l.side === 'CR').reduce((sum, l) => sum + l.amount, 0);
@@ -1286,9 +1441,29 @@ export function computeDailyTransactions(
   sales: SaleRecord[],
   expenses: ExpenseRecord[],
   journals: JournalEntry[],
-  daysLimit = 30
+  daysLimit = 30,
+  reconcilableCodes?: string[]
 ): DailyMonitorGroup[] {
   const byDate = new Map<string, DailyTransactionItem[]>();
+  const cashSet =
+    Array.isArray(reconcilableCodes) && reconcilableCodes.length > 0
+      ? new Set(reconcilableCodes)
+      : null;
+
+  const classifyCashImpact = (
+    lines: SplitAllocationLine[],
+    fallback: 'inflow' | 'outflow' | 'neutral'
+  ): 'inflow' | 'outflow' | 'neutral' => {
+    if (!cashSet) return fallback;
+    let netCash = 0;
+    for (const ln of lines) {
+      if (!cashSet.has(ln.ledgerCode)) continue;
+      netCash = roundMoney(netCash + (ln.side === 'DR' ? ln.amount : -ln.amount));
+    }
+    if (netCash > 0.005) return 'inflow';
+    if (netCash < -0.005) return 'outflow';
+    return 'neutral';
+  };
 
   const push = (item: DailyTransactionItem) => {
     const list = byDate.get(item.date) || [];
@@ -1309,7 +1484,7 @@ export function computeDailyTransactions(
       party: s.client,
       title: s.description || (s.entryType === 'client_advance' ? 'Client Advance Deposit' : 'Sales Entry'),
       amount: s.amount,
-      impact: isCashIn ? 'inflow' : 'neutral',
+      impact: classifyCashImpact(lines, isCashIn ? 'inflow' : 'neutral'),
       drAccount: drCodes || s.account,
       crAccount: crCodes || s.ledgerCode,
     });
@@ -1328,7 +1503,7 @@ export function computeDailyTransactions(
       party: e.vendor || e.brand,
       title: e.title,
       amount: e.amount,
-      impact: isCashOut ? 'outflow' : 'neutral',
+      impact: classifyCashImpact(lines, isCashOut ? 'outflow' : 'neutral'),
       drAccount: drCodes || e.ledgerCode,
       crAccount: crCodes || e.account,
     });
@@ -1346,7 +1521,7 @@ export function computeDailyTransactions(
       party: j.brand,
       title: j.description,
       amount: j.amount,
-      impact: 'neutral',
+      impact: classifyCashImpact(lines, 'neutral'),
       drAccount: drCodes || j.drLedger,
       crAccount: crCodes || j.crLedger,
     });
@@ -1433,41 +1608,87 @@ export function computeUpcomingReminders(
     }
   }
 
+  // Match A/R payments FIFO against client invoices so fully paid invoices do not trigger false alerts
+  const clientPayments = new Map<string, number>();
+  const clientInvoices = new Map<string, SaleRecord[]>();
   for (const s of sales) {
-    if (s.entryType !== 'invoice' || !s.dueDate) continue;
-    const daysLeft = daysBetween(todayIso, s.dueDate);
-    if (daysLeft <= 5) {
-      alerts.push({
-        id: `REM-INV-${s.id}`,
-        kind: 'ar_invoice',
-        severity: daysLeft < 0 ? 'overdue' : daysLeft <= 2 ? 'urgent' : 'upcoming',
-        title: `Invoice Due: ${s.client}`,
-        subtitle: `${s.id} · ${s.description || 'Client Receivable'}`,
-        brand: s.brand,
-        dueDate: s.dueDate,
-        daysLeft,
-        amount: s.amount,
-        sourceId: s.id,
-      });
+    const key = s.client.trim().toLowerCase() || 'unknown';
+    if (s.entryType === 'payment') {
+      clientPayments.set(key, roundMoney((clientPayments.get(key) || 0) + (Number(s.amount) || 0)));
+    } else if (s.entryType === 'invoice') {
+      const list = clientInvoices.get(key) || [];
+      list.push(s);
+      clientInvoices.set(key, list);
+    }
+  }
+  for (const [key, invList] of clientInvoices.entries()) {
+    const sorted = [...invList].sort((a, b) => a.date.localeCompare(b.date));
+    let paidPool = clientPayments.get(key) || 0;
+    for (const s of sorted) {
+      let openAmt = Number(s.amount) || 0;
+      if (paidPool > 0) {
+        const applied = Math.min(openAmt, paidPool);
+        openAmt = roundMoney(openAmt - applied);
+        paidPool = roundMoney(paidPool - applied);
+      }
+      if (openAmt <= 0.01 || !s.dueDate) continue;
+      const daysLeft = daysBetween(todayIso, s.dueDate);
+      if (daysLeft <= 5) {
+        alerts.push({
+          id: `REM-INV-${s.id}`,
+          kind: 'ar_invoice',
+          severity: daysLeft < 0 ? 'overdue' : daysLeft <= 2 ? 'urgent' : 'upcoming',
+          title: `Invoice Due: ${s.client}`,
+          subtitle: `${s.id} · ${s.description || 'Client Receivable'}`,
+          brand: s.brand,
+          dueDate: s.dueDate,
+          daysLeft,
+          amount: openAmt,
+          sourceId: s.id,
+        });
+      }
     }
   }
 
+  // Match A/P bill payments FIFO against vendor bills so settled bills do not trigger false alerts
+  const vendorPayments = new Map<string, number>();
+  const vendorBills = new Map<string, ExpenseRecord[]>();
   for (const e of expenses) {
-    if (e.entryType !== 'bill' || !e.dueDate) continue;
-    const daysLeft = daysBetween(todayIso, e.dueDate);
-    if (daysLeft <= 5) {
-      alerts.push({
-        id: `REM-AP-${e.id}`,
-        kind: 'ap_bill',
-        severity: daysLeft < 0 ? 'overdue' : daysLeft <= 2 ? 'urgent' : 'upcoming',
-        title: `Vendor Bill Due: ${e.title}`,
-        subtitle: `${e.id}${e.vendor ? ` · ${e.vendor}` : ''}`,
-        brand: e.brand,
-        dueDate: e.dueDate,
-        daysLeft,
-        amount: e.amount,
-        sourceId: e.id,
-      });
+    const key = (e.vendor || e.title).trim().toLowerCase() || 'unknown';
+    if (e.entryType === 'bill_payment') {
+      vendorPayments.set(key, roundMoney((vendorPayments.get(key) || 0) + (Number(e.amount) || 0)));
+    } else if (e.entryType === 'bill') {
+      const list = vendorBills.get(key) || [];
+      list.push(e);
+      vendorBills.set(key, list);
+    }
+  }
+  for (const [key, billList] of vendorBills.entries()) {
+    const sorted = [...billList].sort((a, b) => a.date.localeCompare(b.date));
+    let paidPool = vendorPayments.get(key) || 0;
+    for (const e of sorted) {
+      let openAmt = Number(e.amount) || 0;
+      if (paidPool > 0) {
+        const applied = Math.min(openAmt, paidPool);
+        openAmt = roundMoney(openAmt - applied);
+        paidPool = roundMoney(paidPool - applied);
+      }
+      if (openAmt <= 0.01 || !e.dueDate) continue;
+      const daysLeft = daysBetween(todayIso, e.dueDate);
+      if (daysLeft <= 5) {
+        alerts.push({
+          id: `REM-AP-${e.id}`,
+          kind: 'ap_bill',
+          severity: daysLeft < 0 ? 'overdue' : daysLeft <= 2 ? 'urgent' : 'upcoming',
+          title: `Vendor Bill Due: ${e.title}`,
+          subtitle: `${e.id}${e.vendor ? ` · ${e.vendor}` : ''}`,
+          brand: e.brand,
+          dueDate: e.dueDate,
+          daysLeft,
+          amount: openAmt,
+          sourceId: e.id,
+        });
+      }
     }
   }
 

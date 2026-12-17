@@ -408,18 +408,25 @@ export function buildPayrollSheetDataset(
   };
 }
 
-let cachedLogoDataUrl: string | null | undefined;
+interface LogoAsset {
+  dataUrl: string;
+  aspectRatio: number;
+}
 
-async function getLogoDataUrl(): Promise<string | null> {
-  if (cachedLogoDataUrl !== undefined) return cachedLogoDataUrl;
+const HORIZONTAL_LOGO_PATH = '/assets/360-logo-horizontal.png';
+const DEFAULT_LOGO_ASPECT_RATIO = 1164 / 287;
+let cachedLogoAsset: LogoAsset | null | undefined;
+
+async function getLogoAsset(): Promise<LogoAsset | null> {
+  if (cachedLogoAsset !== undefined) return cachedLogoAsset;
   if (typeof window === 'undefined' || typeof fetch === 'undefined') {
-    cachedLogoDataUrl = null;
+    cachedLogoAsset = null;
     return null;
   }
   try {
-    const res = await fetch('/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png');
+    const res = await fetch(HORIZONTAL_LOGO_PATH);
     if (!res.ok) {
-      cachedLogoDataUrl = null;
+      cachedLogoAsset = null;
       return null;
     }
     const blob = await res.blob();
@@ -429,11 +436,53 @@ async function getLogoDataUrl(): Promise<string | null> {
       reader.onerror = () => reject(new Error('Logo read failed'));
       reader.readAsDataURL(blob);
     });
-    cachedLogoDataUrl = dataUrl || null;
-    return cachedLogoDataUrl;
+    if (!dataUrl) {
+      cachedLogoAsset = null;
+      return null;
+    }
+    const aspectRatio = await new Promise<number>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          resolve(img.naturalWidth / img.naturalHeight);
+        } else {
+          resolve(DEFAULT_LOGO_ASPECT_RATIO);
+        }
+      };
+      img.onerror = () => resolve(DEFAULT_LOGO_ASPECT_RATIO);
+      img.src = dataUrl;
+    });
+    cachedLogoAsset = { dataUrl, aspectRatio };
+    return cachedLogoAsset;
   } catch {
-    cachedLogoDataUrl = null;
+    cachedLogoAsset = null;
     return null;
+  }
+}
+
+function drawBrandLogo(
+  doc: jsPDF,
+  logo: LogoAsset | null,
+  x: number,
+  y: number,
+  targetHeight: number,
+  maxWidth: number,
+  fallbackCompany: string
+): void {
+  if (logo) {
+    let drawHeight = targetHeight;
+    let drawWidth = drawHeight * logo.aspectRatio;
+    if (drawWidth > maxWidth) {
+      drawWidth = maxWidth;
+      drawHeight = drawWidth / logo.aspectRatio;
+    }
+    const verticalOffset = (targetHeight - drawHeight) / 2;
+    doc.addImage(logo.dataUrl, 'PNG', x, y + verticalOffset, drawWidth, drawHeight, undefined, 'FAST');
+  } else {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text(fallbackCompany, x, y + targetHeight * 0.65);
   }
 }
 
@@ -502,16 +551,8 @@ export async function exportDatasetToPDF(
   doc.setFillColor(237, 28, 36);
   doc.rect(0, 0, pageWidth, 6, 'F');
 
-  const logo = await getLogoDataUrl();
-  if (logo) {
-    // Wordmark PNG sits seamlessly on white background with zero box
-    doc.addImage(logo, 'PNG', marginX - 6, 14, 130, 44, undefined, 'FAST');
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.setTextColor(15, 23, 42);
-    doc.text(options?.companyName || '360management (PVT) Ltd', marginX, 38);
-  }
+  const logo = await getLogoAsset();
+  drawBrandLogo(doc, logo, marginX, 20, 34, 155, options?.companyName || '360management (PVT) Ltd');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
@@ -623,14 +664,8 @@ export async function downloadVoucherPDF(
   doc.setFillColor(237, 28, 36);
   doc.rect(0, 0, pageWidth, 6, 'F');
 
-  const logo = await getLogoDataUrl();
-  if (logo) {
-    doc.addImage(logo, 'PNG', marginX - 6, 16, 140, 48, undefined, 'FAST');
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text(company, marginX, 42);
-  }
+  const logo = await getLogoAsset();
+  drawBrandLogo(doc, logo, marginX, 22, 36, 165, company);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
@@ -715,14 +750,8 @@ export async function downloadPayslipPDF(
   doc.setFillColor(237, 28, 36);
   doc.rect(0, 0, pageWidth, 6, 'F');
 
-  const logo = await getLogoDataUrl();
-  if (logo) {
-    doc.addImage(logo, 'PNG', marginX - 6, 16, 140, 48, undefined, 'FAST');
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text(company, marginX, 42);
-  }
+  const logo = await getLogoAsset();
+  drawBrandLogo(doc, logo, marginX, 22, 36, 165, company);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
@@ -790,14 +819,8 @@ export async function exportProjectBriefToPDF(
   doc.setFillColor(237, 28, 36);
   doc.rect(0, 0, pageWidth, 6, 'F');
 
-  const logo = await getLogoDataUrl();
-  if (logo) {
-    doc.addImage(logo, 'PNG', marginX - 6, 16, 140, 48, undefined, 'FAST');
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text(company, marginX, 42);
-  }
+  const logo = await getLogoAsset();
+  drawBrandLogo(doc, logo, marginX, 22, 36, 165, company);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);

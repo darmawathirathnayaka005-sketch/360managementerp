@@ -5,6 +5,7 @@ import {
   FileDown,
   FileSpreadsheet,
   Printer,
+  ShieldCheck,
 } from 'lucide-react';
 import type {
   BrandName,
@@ -18,10 +19,12 @@ import type {
   SaleRecord,
 } from '../../types/erp';
 import {
+  computeAccountingIntegrity,
   computeAPAgingReport,
   computeARAgingReport,
   computeBalanceSheet,
   computeGeneralLedgerDetail,
+  computeLedgerBalancesAsOf,
   computeProfitAndLoss,
   computeTrialBalance,
   formatLKR,
@@ -35,7 +38,7 @@ import {
   type ReportExportType,
 } from '../../utils/reportExport';
 
-const SYSTEM_WORDMARK_LOGO = '/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png';
+const SYSTEM_WORDMARK_LOGO = '/assets/360-logo-horizontal.png';
 
 interface ReportsViewProps {
   ledgers: ComputedLedger[];
@@ -82,13 +85,25 @@ export function ReportsView({
   const [endDate, setEndDate] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
 
+  const scopedLedgers = useMemo(
+    () =>
+      endDate
+        ? computeLedgerBalancesAsOf(ledgers, sales, expenses, journals, endDate)
+        : ledgers,
+    [endDate, expenses, journals, ledgers, sales]
+  );
+
   const pnl = computeProfitAndLoss(sales, expenses, journals, ledgers, {
     brand: brandScope,
     startDate,
     endDate,
   });
-  const bs = computeBalanceSheet(ledgers);
-  const tb = computeTrialBalance(ledgers);
+  const bs = computeBalanceSheet(scopedLedgers);
+  const tb = computeTrialBalance(scopedLedgers);
+  const integrity = useMemo(
+    () => computeAccountingIntegrity(ledgers, sales, expenses, journals),
+    [expenses, journals, ledgers, sales]
+  );
   const glReports = computeGeneralLedgerDetail(ledgers, sales, expenses, journals, {
     accountCode,
     brand: brandScope,
@@ -274,11 +289,11 @@ export function ReportsView({
         {/* Report Preview Sheet — Blended Seamless Wordmark Logo & Mobile-Safe Tables */}
         <div className="print-only-container lg:col-span-3 bg-white border border-slate-200 rounded-xl p-4 sm:p-8 min-w-0 overflow-hidden">
           <div className="text-center border-b border-red-100 pb-5 mb-6 flex flex-col items-center">
-            <div className="h-14 w-56 sm:w-64 overflow-hidden flex items-center justify-center mb-2">
+            <div className="mb-2.5 flex items-center justify-center">
               <img
                 src={SYSTEM_WORDMARK_LOGO}
                 alt="360 MANAGEMENT"
-                className="w-full h-auto scale-[1.42] object-contain mix-blend-multiply"
+                className="h-10 sm:h-12 w-auto max-w-[260px] object-contain"
               />
             </div>
             <div className="text-sm sm:text-base font-bold text-brand-600">
@@ -288,6 +303,45 @@ export function ReportsView({
               Scope: {brandScope === 'ALL' ? 'All Consolidated Brands' : brandScope} · As of{' '}
               {asOf} · Currency: LKR
             </div>
+          </div>
+
+          {/* Live Double-Entry Audit Integrity Strip */}
+          <div
+            className={`no-print mb-5 rounded-xl border p-3.5 text-xs ${
+              integrity.isHealthy
+                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold">
+                <ShieldCheck
+                  className={`w-4 h-4 shrink-0 ${
+                    integrity.isHealthy ? 'text-emerald-600' : 'text-amber-600'
+                  }`}
+                />
+                <span>
+                  {integrity.isHealthy
+                    ? `Double-Entry Integrity Verified (${integrity.totalTransactionsChecked} vouchers audited)`
+                    : `Double-Entry Audit Attention (${integrity.issues.length} item${integrity.issues.length === 1 ? '' : 's'})`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                <span>Opening Variance: {formatLKR(Math.abs(integrity.openingBalanceDiff))}</span>
+                <span>TB Variance: {formatLKR(Math.abs(integrity.trialBalanceDiff))}</span>
+                <span>Equation Diff: {formatLKR(Math.abs(integrity.equationDiff))}</span>
+              </div>
+            </div>
+            {integrity.issues.length > 0 && (
+              <ul className="mt-2 pt-2 border-t border-amber-200/80 space-y-1 text-[11px]">
+                {integrity.issues.slice(0, 4).map((iss, idx) => (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700" />
+                    <span>{iss.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {reportType === 'pnl' && (

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BellRing, CalendarClock, Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { BellRing, CalendarClock, CheckCircle2, Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import type {
   BrandDefinition,
   BrandName,
@@ -260,6 +260,10 @@ export function ExpensesView({
       setFormError('Enter a positive amount and select DR / CR ledgers.');
       return;
     }
+    if (ledgerCode === account) {
+      setFormError('Debit and Credit ledgers cannot be the same account.');
+      return;
+    }
     await onSaveExpense({
       id: editing?.id,
       entryType,
@@ -277,6 +281,25 @@ export function ExpensesView({
       splitLines: undefined,
     });
     setModalOpen(false);
+  };
+
+  const openPayBill = (bill: ExpenseRecord) => {
+    setEditing(null);
+    setEntryType('bill_payment');
+    setTitle(`Settlement of ${bill.id}: ${bill.title}`.slice(0, 180));
+    setVendor(bill.vendor || '');
+    setBrand(bill.brand);
+    setCategory(bill.category);
+    setAmount(String(bill.amount));
+    applyAutoMapping('bill_payment', bill.brand);
+    setMethod('Bank Transfer');
+    setBillRef(bill.id);
+    setDate(getTodayISO());
+    setDueDate('');
+    setSplitMode(false);
+    setSplitLines([]);
+    setFormError(null);
+    setModalOpen(true);
   };
 
   const openCreateRecurring = () => {
@@ -560,9 +583,21 @@ export function ExpensesView({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {e.entryType === 'bill' && (
+                            <button
+                              type="button"
+                              onClick={() => openPayBill(e)}
+                              aria-label={`Pay vendor bill ${e.id}`}
+                              title="Pay Vendor Bill (DR A/P / CR Bank)"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 hover:bg-brand-600 text-brand-700 hover:text-white border border-red-200 text-[11px] font-semibold mr-1.5 transition-colors cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Pay Bill</span>
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => downloadVoucherDocument({ type: 'expense', record: e }, ledgers, settings)}
+                            onClick={() => void downloadVoucherDocument({ type: 'expense', record: e }, ledgers, settings)}
                             aria-label={`Download voucher ${e.id}`}
                             title="Download Payment Voucher"
                             className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-slate-100 mr-1 cursor-pointer"

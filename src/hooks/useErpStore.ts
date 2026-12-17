@@ -46,17 +46,22 @@ export interface ToastMessage {
   type: 'success' | 'error';
 }
 
+export interface UploadProgressInfo {
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
 export interface UploadDocumentInput {
   title: string;
   groupName?: string;
   brand: string;
   category: DocumentCategory;
-  fileName: string;
-  mimeType: string;
-  contentBase64: string;
+  file: File;
   linkedEntityType?: 'sale' | 'expense' | 'task' | 'employee' | 'general';
   linkedEntityId?: string;
   notes?: string;
+  onProgress?: (progress: UploadProgressInfo) => void;
 }
 
 function makeId(prefix: string): string {
@@ -669,6 +674,23 @@ export function useErpStore() {
         return;
       }
 
+      if (!splitLines && resolvedDr === resolvedCr) {
+        notify('Debit and Credit accounts cannot be identical. Please choose two distinct ledgers.', 'error');
+        return;
+      }
+
+      const ledgerSet = new Set(data.ledgers.map((l) => l.code));
+      if (ledgerSet.size > 0) {
+        const codesToCheck = splitLines
+          ? splitLines.map((l) => l.ledgerCode)
+          : [resolvedDr, resolvedCr];
+        const missingCode = codesToCheck.find((code) => !ledgerSet.has(code));
+        if (missingCode) {
+          notify(`Ledger account "${missingCode}" does not exist in Chart of Accounts.`, 'error');
+          return;
+        }
+      }
+
       const record: SaleRecord = {
         id,
         ownerId: existing?.ownerId || ownerId,
@@ -705,7 +727,7 @@ export function useErpStore() {
         notify(err instanceof Error ? err.message : 'Failed to save transaction.', 'error');
       }
     },
-    [actorName, data.sales, notify, ownerId, requireAuthenticated]
+    [actorName, data.ledgers, data.sales, notify, ownerId, requireAuthenticated]
   );
 
   const deleteSale = useCallback(
@@ -772,6 +794,23 @@ export function useErpStore() {
         return;
       }
 
+      if (!splitLines && resolvedDr === resolvedCr) {
+        notify('Debit and Credit accounts cannot be identical. Please choose two distinct ledgers.', 'error');
+        return;
+      }
+
+      const ledgerSet = new Set(data.ledgers.map((l) => l.code));
+      if (ledgerSet.size > 0) {
+        const codesToCheck = splitLines
+          ? splitLines.map((l) => l.ledgerCode)
+          : [resolvedDr, resolvedCr];
+        const missingCode = codesToCheck.find((code) => !ledgerSet.has(code));
+        if (missingCode) {
+          notify(`Ledger account "${missingCode}" does not exist in Chart of Accounts.`, 'error');
+          return;
+        }
+      }
+
       const record: ExpenseRecord = {
         id,
         ownerId: existing?.ownerId || ownerId,
@@ -808,7 +847,7 @@ export function useErpStore() {
         notify(err instanceof Error ? err.message : 'Failed to save expense.', 'error');
       }
     },
-    [actorName, data.expenses, notify, ownerId, requireAuthenticated]
+    [actorName, data.expenses, data.ledgers, notify, ownerId, requireAuthenticated]
   );
 
   const deleteExpense = useCallback(
@@ -1590,22 +1629,144 @@ export function useErpStore() {
     [notify, requireAuthenticated]
   );
 
-  // --- Document Vault ---
+  // --- Document Vault (Unrestricted File Size via Presigned Direct R2 / Streaming Upload) ---
   const uploadDocument = useCallback(
     async (input: UploadDocumentInput): Promise<DocumentRecord | null> => {
       if (!requireAuthenticated()) return null;
       setSyncing(true);
       try {
-        const res = await apiFetch<{ record: DocumentRecord }>('/api/documents/upload', {
+        const presign = await apiFetch<{
+          ok: boolean;
+          strategy: 'r2_presigned' | 'local_stream';
+          uploadUrl: string;
+          uploadToken: string;
+          contentType: string;
+        }>('/api/documents/presign', {
           method: 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify({
+            title: input.title,
+            groupName: input.groupName,
+            brand: input.brand,
+            category: input.category,
+            fileName: input.file.name,
+            mimeType: input.file.type || 'application/octet-stream',
+            sizeBytes: input.file.size,
+            linkedEntityType: input.linkedEntityType,
+            linkedEntityId: input.linkedEntityId,
+            notes: input.notes,
+          }),
         });
+
+        const uploadBinaryWithProgress = () =>
+          new Promise<{ status: number; responseText: string }>((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', presign.uploadUrl, true);
+            if (presign.strategy === 'local_stream') {
+              xhr.withCredentials = true;
+              xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            }
+            if (presign.contentType) {
+              xhr.setRequestHeader('Content-Type', presign.contentType);
+            }
+            xhr.upload.onprogress = (evt) => {
+              const total = evt.lengthComputable && evt.total > 0 ? evt.total : input.file.size;
+              const loaded = Math.min(evt.loaded, total);
+              const percent = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
+              input.onProgress?.({ loaded, total, percent });
+            };
+            xhr.onload = () => {
+              resolve({ status: xhr.status, responseText: xhr.responseText || '' });
+            };
+            xhr.onerror = () => {
+              reject(new Error('NETWORK_OR_CORS_ERROR'));
+            };
+            xhr.onabort = () => {
+              reject(new Error('Upload was cancelled.'));
+            };
+            xhr.send(input.file);
+          });
+
+        let putSucceeded = false;
+        try {
+          const putResult = await uploadBinaryWithProgress();
+          if (putResult.status >= 200 && putResult.status < 300) {
+            putSucceeded = true;
+          } else {
+            let errMsg = `Direct storage transfer failed (${putResult.status}).`;
+            try {
+              const parsed = JSON.parse(putResult.responseText) as { error?: string };
+              if (parsed.error) errMsg = parsed.error;
+            } catch {
+              // ignore non-json storage error body
+            }
+            throw new Error(errMsg);
+          }
+        } catch (putErr) {
+          const isCorsOrNetwork =
+            putErr instanceof Error && putErr.message === 'NETWORK_OR_CORS_ERROR';
+          // Graceful fallback to JSON route for small files if R2 bucket CORS hasn't been enabled yet
+          if (
+            isCorsOrNetwork &&
+            presign.strategy === 'r2_presigned' &&
+            input.file.size <= 3.8 * 1024 * 1024
+          ) {
+            const contentBase64 = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => reject(new Error('Unable to read file for fallback upload.'));
+              reader.readAsDataURL(input.file);
+            });
+            const legacyRes = await apiFetch<{ record: DocumentRecord }>('/api/documents/upload', {
+              method: 'POST',
+              body: JSON.stringify({
+                title: input.title,
+                groupName: input.groupName,
+                brand: input.brand,
+                category: input.category,
+                fileName: input.file.name,
+                mimeType: input.file.type || 'application/octet-stream',
+                contentBase64,
+                linkedEntityType: input.linkedEntityType,
+                linkedEntityId: input.linkedEntityId,
+                notes: input.notes,
+              }),
+            });
+            input.onProgress?.({ loaded: input.file.size, total: input.file.size, percent: 100 });
+            setData((prev) => ({
+              ...prev,
+              documents: [legacyRes.record, ...(prev.documents || [])],
+            }));
+            notify(`Uploaded "${legacyRes.record.fileName}" to Document Vault.`);
+            return legacyRes.record;
+          }
+          if (isCorsOrNetwork && presign.strategy === 'r2_presigned') {
+            throw new Error(
+              'Direct R2 transfer blocked by bucket CORS policy. Please enable PUT access for your app origin in Cloudflare R2 Bucket Settings -> CORS Policy.'
+            );
+          }
+          throw putErr;
+        }
+
+        if (!putSucceeded) {
+          throw new Error('File transfer did not complete.');
+        }
+
+        const completed = await apiFetch<{ record: DocumentRecord }>('/api/documents/complete', {
+          method: 'POST',
+          body: JSON.stringify({
+            uploadToken: presign.uploadToken,
+            actualSizeBytes: input.file.size,
+          }),
+        });
+
+        input.onProgress?.({ loaded: input.file.size, total: input.file.size, percent: 100 });
         setData((prev) => ({
           ...prev,
-          documents: [res.record, ...(prev.documents || [])],
+          documents: [completed.record, ...(prev.documents || [])],
         }));
-        notify(`Uploaded "${res.record.fileName}" to Document Vault.`);
-        return res.record;
+        notify(`Uploaded "${completed.record.fileName}" to Document Vault.`);
+        return completed.record;
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Failed to upload file.', 'error');
         return null;

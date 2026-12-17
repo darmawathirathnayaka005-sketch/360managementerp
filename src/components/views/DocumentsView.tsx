@@ -18,7 +18,7 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import type { UploadDocumentInput } from '../../hooks/useErpStore';
+import type { UploadDocumentInput, UploadProgressInfo } from '../../hooks/useErpStore';
 import type {
   BrandName,
   DocumentCategory,
@@ -46,18 +46,38 @@ interface DocumentsViewProps {
   onDeleteDocument: (id: string) => void;
 }
 
-const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB limit per upload
+const BLOCKED_CLIENT_EXTENSIONS = new Set([
+  'exe',
+  'bat',
+  'cmd',
+  'com',
+  'msi',
+  'scr',
+  'pif',
+  'sh',
+  'ps1',
+  'vbs',
+  'js',
+  'mjs',
+  'html',
+  'htm',
+  'svg',
+  'php',
+  'hta',
+  'dll',
+]);
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 KB';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function getFileVisualKind(mimeType: string, fileName: string) {
   const lower = `${mimeType} ${fileName}`.toLowerCase();
-  if (lower.includes('image/') || /\.(png|jpg|jpeg|webp|gif)$/.test(lower)) {
+  if (lower.includes('image/') || /\.(png|jpg|jpeg|webp|gif|bmp|tif|tiff)$/.test(lower)) {
     return { kind: 'image', label: 'Photo / Image', icon: ImageIcon, previewable: true };
   }
   if (lower.includes('pdf') || lower.endsWith('.pdf')) {
@@ -70,6 +90,12 @@ function getFileVisualKind(mimeType: string, fileName: string) {
     /\.(xlsx|xls|csv)$/.test(lower)
   ) {
     return { kind: 'excel', label: 'Excel / Sheet', icon: FileSpreadsheet, previewable: false };
+  }
+  if (lower.includes('video/') || /\.(mp4|mov|webm|mkv|avi)$/.test(lower)) {
+    return { kind: 'video', label: 'Video / Media', icon: FileText, previewable: /\.(mp4|webm)$/.test(lower) };
+  }
+  if (/\.(zip|rar|7z|tar|gz)$/.test(lower)) {
+    return { kind: 'archive', label: 'Archive Package', icon: FolderArchive, previewable: false };
   }
   return { kind: 'doc', label: 'Document', icon: FileText, previewable: false };
 }
@@ -100,6 +126,8 @@ export function DocumentsView({
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
@@ -185,10 +213,15 @@ export function DocumentsView({
       setSelectedFile(null);
       return;
     }
-    if (file.size > MAX_FILE_BYTES) {
-      setFormError(
-        `File "${file.name}" is ${formatBytes(file.size)}. Maximum single upload size is 4.00 MB.`
-      );
+    if (file.size <= 0) {
+      setFormError('Selected file is empty (0 bytes).');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    const ext = file.name.includes('.') ? (file.name.split('.').pop() || '').toLowerCase() : '';
+    if (ext && BLOCKED_CLIENT_EXTENSIONS.has(ext)) {
+      setFormError(`Executable or active script files (".${ext}") are blocked for security.`);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -200,7 +233,7 @@ export function DocumentsView({
     const lower = file.name.toLowerCase();
     if (/\.(xlsx|xls|csv)$/.test(lower)) {
       setCategory('Spreadsheet / Excel');
-    } else if (/\.(png|jpg|jpeg|webp|gif)$/.test(lower)) {
+    } else if (/\.(png|jpg|jpeg|webp|gif|bmp|tif|tiff)$/.test(lower)) {
       setCategory('Photo / Site Proof');
     }
   };
@@ -237,7 +270,7 @@ export function DocumentsView({
     e.preventDefault();
     setFormError('');
     if (!selectedFile) {
-      setFormError('Please select a Photo, PDF, Excel, or Word file first.');
+      setFormError('Please select or drop a file to upload.');
       return;
     }
     if (!r2Configured) {
@@ -246,32 +279,19 @@ export function DocumentsView({
     }
 
     setUploading(true);
+    setUploadProgress({ loaded: 0, total: selectedFile.size, percent: 0 });
     try {
-      const contentBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            resolve(reader.result);
-          } else {
-            reject(new Error('Failed to read selected file.'));
-          }
-        };
-        reader.onerror = () => reject(new Error('Unable to read file from disk.'));
-        reader.readAsDataURL(selectedFile);
-      });
-
       const resolvedGroup = groupName.trim() || 'General Company Vault';
       const saved = await onUploadDocument({
         title: title.trim() || selectedFile.name,
         brand,
         category,
         groupName: resolvedGroup,
-        fileName: selectedFile.name,
-        mimeType: selectedFile.type || 'application/octet-stream',
-        contentBase64,
+        file: selectedFile,
         linkedEntityType,
         linkedEntityId: linkedEntityType === 'general' ? '' : linkedEntityId,
         notes,
+        onProgress: (info) => setUploadProgress(info),
       });
 
       if (saved) {
@@ -287,6 +307,7 @@ export function DocumentsView({
       setFormError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -430,10 +451,12 @@ export function DocumentsView({
           <div className="flex items-center gap-2">
             <UploadCloud className="w-4 h-4 text-brand-600 shrink-0" />
             <h3 className="text-sm font-bold text-slate-900">
-              Upload Photo, PDF, Excel, or Registration Document
+              Upload Documents, Media, Archives, or Financial Files
             </h3>
           </div>
-          <span className="text-[11px] text-slate-500">Max 4.00 MB per file</span>
+          <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
+            No file size limit · Direct streaming upload
+          </span>
         </div>
 
         {formError && (
@@ -443,25 +466,76 @@ export function DocumentsView({
         )}
 
         <form onSubmit={handleUploadSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div>
-              <label htmlFor="docFile" className="block text-xs font-semibold text-slate-700 mb-1">
-                Choose File (Photo / PDF / Excel / Word)
-              </label>
+          {/* Drag-and-drop + File Picker */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const dropped = e.dataTransfer.files?.[0];
+              if (dropped) handleFilePicked(dropped);
+            }}
+            className={`rounded-xl border-2 border-dashed p-3.5 transition-colors ${
+              isDragging
+                ? 'border-brand-600 bg-red-50/70'
+                : 'border-slate-200 bg-slate-50/60 hover:border-brand-300'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 text-brand-600 flex items-center justify-center shrink-0">
+                  <UploadCloud className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor="docFile" className="block text-xs font-semibold text-slate-800">
+                    Drag &amp; drop any file here, or choose from device (Any size)
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Supports PDF, Photos, Excel, Word, PowerPoint, ZIP/RAR, Videos, Audio, CAD &amp; more.
+                  </p>
+                </div>
+              </div>
               <input
                 ref={fileInputRef}
                 id="docFile"
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.xlsx,.xls,.csv,.doc,.docx,.txt"
                 onChange={(e) => handleFilePicked(e.target.files?.[0])}
-                className="w-full text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-brand-700 hover:file:bg-red-100 border border-slate-200 rounded-lg bg-slate-50 cursor-pointer"
+                className="text-xs text-slate-700 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-600 file:text-white hover:file:bg-brand-700 cursor-pointer max-w-full sm:max-w-[260px]"
               />
-              {selectedFile && (
-                <div className="mt-1 text-[11px] font-mono text-slate-600 truncate">
-                  {selectedFile.name} ({formatBytes(selectedFile.size)})
-                </div>
-              )}
             </div>
+            {selectedFile && (
+              <div className="mt-2.5 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-mono font-semibold text-slate-800 truncate">
+                  Selected: {selectedFile.name}
+                </span>
+                <span className="font-mono text-emerald-700 font-semibold shrink-0">
+                  {formatBytes(selectedFile.size)}
+                </span>
+              </div>
+            )}
+            {uploading && uploadProgress && (
+              <div className="mt-3 space-y-1.5" role="progressbar" aria-valuenow={uploadProgress.percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-700">
+                  <span>
+                    Uploading {formatBytes(uploadProgress.loaded)} / {formatBytes(uploadProgress.total)}
+                  </span>
+                  <span className="font-bold text-brand-700">{uploadProgress.percent}%</span>
+                </div>
+                <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-brand-600 transition-all duration-150"
+                    style={{ width: `${Math.max(4, uploadProgress.percent)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
 
             <div>
               <label htmlFor="docTitle" className="block text-xs font-semibold text-slate-700 mb-1">

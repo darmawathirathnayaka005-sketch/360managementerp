@@ -175,3 +175,49 @@ export function isCsrfSafe(req: Request): boolean {
     return false;
   }
 }
+
+export function signScopedToken<T extends Record<string, unknown>>(
+  payload: T,
+  scope: string,
+  ttlMs = 30 * 60 * 1000
+): string {
+  const envelope = {
+    ...payload,
+    __scope: scope,
+    __exp: Date.now() + ttlMs,
+  };
+  const encoded = Buffer.from(JSON.stringify(envelope), 'utf8').toString('base64url');
+  const sig = createHmac('sha256', getSessionSecret())
+    .update(`${scope}:${encoded}`)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyScopedToken<T extends Record<string, unknown>>(
+  token: string,
+  expectedScope: string
+): T | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const expectedSig = createHmac('sha256', getSessionSecret())
+      .update(`${expectedScope}:${encoded}`)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T & {
+      __scope?: string;
+      __exp?: number;
+    };
+    if (decoded.__scope !== expectedScope) return null;
+    if (typeof decoded.__exp !== 'number' || decoded.__exp < Date.now()) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+

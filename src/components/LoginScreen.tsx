@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_BRANDS } from '../types/erp';
 
-const SYSTEM_WORDMARK_LOGO = '/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png';
+const SYSTEM_WORDMARK_LOGO = '/assets/360-logo-horizontal.png';
 
 interface LoginScreenProps {
   tursoConfigured: boolean;
@@ -49,11 +49,11 @@ export function LoginScreen({
         <div className="absolute top-0 left-0 right-0 h-1.5 bg-brand-600" aria-hidden="true" />
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="h-14 w-56 sm:w-64 overflow-hidden inline-flex items-center justify-start">
+          <div className="inline-flex items-center justify-start">
             <img
               src={SYSTEM_WORDMARK_LOGO}
               alt="360 MANAGEMENT — Solutions Beyond Boundaries"
-              className="w-full h-auto scale-[1.34] object-contain mix-blend-multiply"
+              className="h-10 sm:h-11 w-auto max-w-[240px] object-contain"
             />
           </div>
           <div className="flex items-center gap-2 text-xs font-semibold">

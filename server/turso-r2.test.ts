@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSchemaMigrationStatements, isTursoConfigured } from './turso';
 import {
+  createPresignedR2Url,
   isR2Configured,
+  isSafeInlinePreview,
   MAX_R2_FILE_BYTES,
   normalizeR2Target,
+  resolveLocalVaultPath,
   sanitizeFileName,
   signR2Request,
   validateUploadMeta,
@@ -61,10 +64,12 @@ test('normalizeR2Target handles endpoints with or without trailing bucket path c
   assert.equal(withoutBucket.canonicalUri, '/360-management/CYN/2026-11/DOC-123_report.pdf');
 });
 
-test('sanitizeFileName and validateUploadMeta enforce safe file extensions and 4 MB limit', () => {
+test('sanitizeFileName and validateUploadMeta support unlimited file sizes and block dangerous scripts/executables', () => {
   const cleaned = sanitizeFileName('../../etc/passwd/../Q4 Ledger (2026).xlsx');
   assert.equal(cleaned.ext, 'xlsx');
   assert.ok(!cleaned.safeName.includes('/'));
+
+  assert.equal(MAX_R2_FILE_BYTES, Number.POSITIVE_INFINITY);
 
   const okPdf = validateUploadMeta('invoice-001.pdf', 'application/pdf', 2048);
   assert.equal(okPdf.ok, true);
@@ -78,11 +83,62 @@ test('sanitizeFileName and validateUploadMeta enforce safe file extensions and 4
     );
   }
 
-  const badExt = validateUploadMeta('malware.exe', 'application/octet-stream', 100);
-  assert.equal(badExt.ok, false);
+  // Unrestricted large sizes (e.g. 250 MB video, 2 GB archive) are allowed
+  const largeVideo = validateUploadMeta('site-walkthrough.mp4', 'video/mp4', 250 * 1024 * 1024);
+  assert.equal(largeVideo.ok, true);
+  const largeArchive = validateUploadMeta('audit-backup.zip', 'application/zip', 2 * 1024 * 1024 * 1024);
+  assert.equal(largeArchive.ok, true);
 
-  const tooBig = validateUploadMeta('huge.pdf', 'application/pdf', MAX_R2_FILE_BYTES + 1);
-  assert.equal(tooBig.ok, false);
+  // Empty files rejected
+  assert.equal(validateUploadMeta('empty.pdf', 'application/pdf', 0).ok, false);
+
+  // Dangerous executables & XSS-capable scripts rejected
+  assert.equal(validateUploadMeta('malware.exe', 'application/octet-stream', 100).ok, false);
+  assert.equal(validateUploadMeta('xss.svg', 'image/svg+xml', 100).ok, false);
+  assert.equal(validateUploadMeta('phish.html', 'text/html', 100).ok, false);
+  assert.equal(validateUploadMeta('script.js', 'application/javascript', 100).ok, false);
+
+  // Safe inline preview check
+  assert.equal(isSafeInlinePreview('invoice.pdf', 'application/pdf'), true);
+  assert.equal(isSafeInlinePreview('archive.zip', 'application/zip'), false);
+  assert.equal(isSafeInlinePreview('diagram.svg', 'image/svg+xml'), false);
+});
+
+test('createPresignedR2Url produces valid SigV4 presigned PUT/GET URLs and resolveLocalVaultPath blocks traversal', () => {
+  const fixedDate = new Date('2026-11-30T10:00:00.000Z');
+  const cfg = {
+    endpoint: 'https://testacct.r2.cloudflarestorage.com',
+    bucket: '360-management',
+    accessKeyId: 'test-access-key',
+    secretAccessKey: 'test-secret-key',
+  };
+
+  const putUrl = createPresignedR2Url({
+    method: 'PUT',
+    config: cfg,
+    key: '360erp/ceynex/2026-11/DOC-1-huge-video.mp4',
+    expiresSeconds: 3600,
+    now: fixedDate,
+  });
+  assert.ok(putUrl.startsWith('https://testacct.r2.cloudflarestorage.com/360-management/360erp/ceynex/2026-11/DOC-1-huge-video.mp4?'));
+  assert.ok(putUrl.includes('X-Amz-Algorithm=AWS4-HMAC-SHA256'));
+  assert.ok(putUrl.includes('X-Amz-Expires=3600'));
+  assert.ok(putUrl.includes('X-Amz-SignedHeaders=host'));
+  assert.ok(putUrl.includes('&X-Amz-Signature='));
+
+  const getUrl = createPresignedR2Url({
+    method: 'GET',
+    config: cfg,
+    key: '360erp/ceynex/2026-11/DOC-1-huge-video.mp4',
+    expiresSeconds: 180,
+    responseContentDisposition: 'attachment; filename="huge-video.mp4"',
+    now: fixedDate,
+  });
+  assert.ok(getUrl.includes('response-content-disposition='));
+
+  const safePath = resolveLocalVaultPath('../../../../etc/passwd');
+  assert.ok(safePath.includes('.tmp-vault'));
+  assert.ok(!safePath.endsWith('/etc/passwd'));
 });
 
 test('signR2Request generates deterministic AWS4-HMAC-SHA256 Authorization headers', () => {

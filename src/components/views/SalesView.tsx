@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Download, FileDown, Layers, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import type {
   BrandDefinition,
   BrandName,
@@ -253,6 +253,10 @@ export function SalesView({
       setFormError('Enter a positive amount and select DR / CR ledgers.');
       return;
     }
+    if (account === ledgerCode) {
+      setFormError('Debit and Credit ledgers cannot be the same account.');
+      return;
+    }
     await onSaveSale({
       id: editing?.id,
       entryType,
@@ -270,6 +274,25 @@ export function SalesView({
       splitLines: undefined,
     });
     setModalOpen(false);
+  };
+
+  const openRecordPayment = (inv: SaleRecord) => {
+    setEditing(null);
+    setEntryType('payment');
+    setBrand(inv.brand);
+    setClient(inv.client);
+    setDescription(`Payment received against ${inv.id}${inv.description ? ` — ${inv.description}` : ''}`.slice(0, 240));
+    setAmount(String(inv.amount));
+    applyAutoMapping('payment', inv.brand);
+    setMethod('Bank Transfer');
+    setTaskId(inv.taskId || '');
+    setInvoiceRef(inv.id);
+    setDate(getTodayISO());
+    setDueDate('');
+    setSplitMode(false);
+    setSplitLines([]);
+    setFormError(null);
+    setModalOpen(true);
   };
 
   const handleExport = () => {
@@ -454,9 +477,21 @@ export function SalesView({
                       </div>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
+                      {s.entryType === 'invoice' && (
+                        <button
+                          type="button"
+                          onClick={() => openRecordPayment(s)}
+                          aria-label={`Record payment for ${s.id}`}
+                          title="Record Payment Received (DR Bank / CR A/R)"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[11px] font-semibold mr-1.5 transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Pay</span>
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => downloadVoucherDocument({ type: 'sale', record: s }, ledgers, settings)}
+                        onClick={() => void downloadVoucherDocument({ type: 'sale', record: s }, ledgers, settings)}
                         aria-label={`Download invoice ${s.id}`}
                         title="Download Invoice / Receipt"
                         className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-slate-100 mr-1 cursor-pointer"

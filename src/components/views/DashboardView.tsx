@@ -93,7 +93,7 @@ export function DashboardView({
 
   const chartData = computeMonthlyCashFlow(sales, expenses, journals, ledgers);
   const visibleBrands = brands.filter((b) => allowedBrands.includes(b.name));
-  const dailyGroups = computeDailyTransactions(sales, expenses, journals, 10);
+  const dailyGroups = computeDailyTransactions(sales, expenses, journals, 10, links.reconcilableAccounts);
 
   return (
     <div className="space-y-6">

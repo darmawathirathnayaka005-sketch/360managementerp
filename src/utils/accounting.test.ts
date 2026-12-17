@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import {
   buildCSVContent,
   buildPayrollPostingLines,
+  computeAccountingIntegrity,
   computeAPAgingReport,
   computeARAgingReport,
   computeBalanceSheet,
+  computeDailyTransactions,
   computeGeneralLedgerDetail,
   computeLedgerBalances,
+  computeLedgerBalancesAsOf,
   computeMonthlyCashFlow,
   computePayrollPreview,
   computeProfitAndLoss,
@@ -786,3 +789,169 @@ test('computePayrollPreview never double-deducts a single staff_advance across m
   const staffAdvBalance = computed.find((l) => l.code === '1300')?.balance;
   assert.equal(staffAdvBalance, 0);
 });
+
+test('computeAccountingIntegrity detects healthy books as well as orphan ledgers, self-posting, and opening imbalances', () => {
+  const healthy = computeAccountingIntegrity(sampleLedgers, [], [], []);
+  assert.equal(healthy.isHealthy, true);
+  assert.equal(healthy.issues.length, 0);
+
+  const badSale: SaleRecord = {
+    id: 'INV-SELF',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Self Post Co',
+    entryType: 'direct_sale',
+    amount: 50000,
+    account: '1010',
+    ledgerCode: '1010',
+    method: 'Bank Transfer',
+    date: '2026-11-20',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const orphanJournal: JournalEntry = {
+    id: 'JRN-ORPHAN',
+    ownerId: 'u1',
+    date: '2026-11-20',
+    brand: 'Ceynex',
+    description: 'Missing account ref',
+    drLedger: '9999',
+    crLedger: '1010',
+    amount: 10000,
+    creatorName: 'Admin',
+  };
+
+  const report = computeAccountingIntegrity(sampleLedgers, [badSale], [], [orphanJournal]);
+  assert.equal(report.isHealthy, false);
+  assert.equal(report.selfPostingCount, 1);
+  assert.equal(report.orphanLedgerCount, 1);
+  assert.ok(report.issues.some((i) => i.code === 'ORPHAN_LEDGER'));
+  assert.ok(report.issues.some((i) => i.code === 'SELF_POSTING'));
+});
+
+test('computeLedgerBalancesAsOf and aging reports respect asOfDate cutoff cleanly', () => {
+  const earlyInv: SaleRecord = {
+    id: 'INV-OCT',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Cutoff Client',
+    entryType: 'invoice',
+    amount: 100000,
+    account: '1100',
+    ledgerCode: '4010',
+    method: 'Bank Transfer',
+    date: '2026-10-15',
+    dueDate: '2026-10-30',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const futureInv: SaleRecord = {
+    id: 'INV-DEC',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Cutoff Client',
+    entryType: 'invoice',
+    amount: 250000,
+    account: '1100',
+    ledgerCode: '4010',
+    method: 'Bank Transfer',
+    date: '2026-12-10',
+    dueDate: '2026-12-25',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+
+  const asOfNov = computeLedgerBalancesAsOf(sampleLedgers, [earlyInv, futureInv], [], [], '2026-11-30');
+  const arNov = asOfNov.find((l) => l.code === '1100')?.balance;
+  assert.equal(arNov, 100000);
+
+  const agingNov = computeARAgingReport([earlyInv, futureInv], '2026-11-30');
+  assert.equal(agingNov.totals.total, 100000);
+});
+
+test('computeUpcomingReminders suppresses paid invoices/bills and computeTasksWithPayments excludes A/R split portions', () => {
+  const inv: SaleRecord = {
+    id: 'INV-PAID-1',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Settled Client',
+    entryType: 'invoice',
+    amount: 100000,
+    account: '1100',
+    ledgerCode: '4010',
+    method: 'Bank Transfer',
+    date: '2026-11-01',
+    dueDate: '2026-11-10',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const pay: SaleRecord = {
+    id: 'PAY-PAID-1',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Settled Client',
+    entryType: 'payment',
+    amount: 100000,
+    account: '1010',
+    ledgerCode: '1100',
+    method: 'Bank Transfer',
+    date: '2026-11-09',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const reminders = computeUpcomingReminders([], [], [inv, pay], [], '2026-11-15');
+  assert.equal(reminders.filter((r) => r.kind === 'ar_invoice').length, 0);
+
+  // Split sale: 60,000 Cash + 40,000 A/R => only 60,000 counts as paid on the task
+  const task: ServiceTask = {
+    id: 'TSK-SPLIT',
+    ownerId: 'u1',
+    creatorId: 'u1',
+    title: 'Web Build',
+    brand: 'Ceynex',
+    client: 'Split Client',
+    fee: 100000,
+    status: 'In Progress',
+    deadline: '2026-12-20',
+    creatorName: 'Admin',
+  };
+  const splitSale: SaleRecord = {
+    id: 'INV-TSK-SPLIT',
+    ownerId: 'u1',
+    brand: 'Ceynex',
+    client: 'Split Client',
+    entryType: 'direct_sale',
+    amount: 100000,
+    account: '1010',
+    ledgerCode: '4010',
+    taskId: 'TSK-SPLIT',
+    splitLines: [
+      { ledgerCode: '1010', side: 'DR', amount: 60000 },
+      { ledgerCode: '1100', side: 'DR', amount: 40000 },
+      { ledgerCode: '4010', side: 'CR', amount: 100000 },
+    ],
+    method: 'Bank Transfer',
+    date: '2026-11-20',
+    reconciled: 0,
+    creatorName: 'Admin',
+  };
+  const computedTasks = computeTasksWithPayments([task], [splitSale], '2026-11-21', '1100');
+  assert.equal(computedTasks[0].amountPaid, 60000);
+  assert.equal(computedTasks[0].balanceDue, 40000);
+
+  // Inter-bank transfer journal nets to zero cash movement (neutral)
+  const bankTransfer: JournalEntry = {
+    id: 'JRN-XFER',
+    ownerId: 'u1',
+    date: '2026-11-20',
+    brand: 'All Brands',
+    description: 'Bank to Petty Cash',
+    drLedger: '1020',
+    crLedger: '1010',
+    amount: 25000,
+    creatorName: 'Admin',
+  };
+  const daily = computeDailyTransactions([], [], [bankTransfer], 10, ['1010', '1020']);
+  assert.equal(daily[0].items[0].impact, 'neutral');
+});
+

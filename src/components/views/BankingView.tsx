@@ -1,16 +1,86 @@
-import { ArrowRight, Landmark, Scale, Settings2, Wallet } from 'lucide-react';
-import type { ComputedLedger, ErpSettings, ModuleId } from '../../types/erp';
-import { formatLKR, resolveAccountingLinks } from '../../utils/accounting';
+import { useState } from 'react';
+import { ArrowLeftRight, ArrowRight, Landmark, Scale, Settings2, Wallet, X } from 'lucide-react';
+import type { BrandName, ComputedLedger, ErpSettings, JournalEntry, ModuleId } from '../../types/erp';
+import { formatLKR, getReconcilableLedgers, getTodayISO, resolveAccountingLinks } from '../../utils/accounting';
 
 interface BankingViewProps {
   ledgers: ComputedLedger[];
+  allowedBrands?: BrandName[];
   settings?: ErpSettings;
   onNavigate: (tab: ModuleId) => void;
+  onSaveJournal?: (
+    input: Omit<JournalEntry, 'id' | 'ownerId' | 'creatorName'> & { id?: string }
+  ) => Promise<void>;
 }
 
-export function BankingView({ ledgers, settings, onNavigate }: BankingViewProps) {
+export function BankingView({
+  ledgers,
+  allowedBrands = [],
+  settings,
+  onNavigate,
+  onSaveJournal,
+}: BankingViewProps) {
   const links = resolveAccountingLinks(settings, ledgers);
   const reconcilableSet = new Set(links.reconcilableAccounts);
+  const cashBankAccounts = getReconcilableLedgers(ledgers, settings);
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferDate, setTransferDate] = useState(getTodayISO());
+  const [transferBrand, setTransferBrand] = useState<BrandName>(
+    allowedBrands[0] || 'All Brands'
+  );
+  const [fromAccount, setFromAccount] = useState(cashBankAccounts[0]?.code || links.defaultBankCode);
+  const [toAccount, setToAccount] = useState(
+    cashBankAccounts[1]?.code || cashBankAccounts[0]?.code || links.reconcilableAccounts[1] || links.defaultBankCode
+  );
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferMemo, setTransferMemo] = useState('');
+  const [transferError, setTransferError] = useState('');
+  const [submittingTransfer, setSubmittingTransfer] = useState(false);
+
+  const openTransferModal = () => {
+    const accounts = getReconcilableLedgers(ledgers, settings);
+    setTransferDate(getTodayISO());
+    setTransferBrand(allowedBrands[0] || 'All Brands');
+    setFromAccount(accounts[0]?.code || links.defaultBankCode);
+    setToAccount(accounts[1]?.code || links.reconcilableAccounts[1] || links.defaultBankCode);
+    setTransferAmount('');
+    setTransferMemo('');
+    setTransferError('');
+    setTransferOpen(true);
+  };
+
+  const handleTransferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferError('');
+    if (!onSaveJournal) return;
+    const amt = parseFloat(transferAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setTransferError('Enter a transfer amount greater than zero.');
+      return;
+    }
+    if (!fromAccount || !toAccount || fromAccount === toAccount) {
+      setTransferError('Source and destination accounts must be different.');
+      return;
+    }
+    const fromName = ledgers.find((l) => l.code === fromAccount)?.name || fromAccount;
+    const toName = ledgers.find((l) => l.code === toAccount)?.name || toAccount;
+    setSubmittingTransfer(true);
+    try {
+      await onSaveJournal({
+        date: transferDate,
+        brand: transferBrand,
+        description:
+          transferMemo.trim() || `Inter-Account Transfer: ${fromName} -> ${toName}`,
+        drLedger: toAccount,
+        crLedger: fromAccount,
+        amount: amt,
+      });
+      setTransferOpen(false);
+    } finally {
+      setSubmittingTransfer(false);
+    }
+  };
 
   const allAssets = ledgers.filter((l) => l.category === 'Asset');
   const hasAssetChild1000 = allAssets.some((l) => l.parentCode === '1000');
@@ -85,6 +155,16 @@ export function BankingView({ ledgers, settings, onNavigate }: BankingViewProps)
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          {onSaveJournal && (
+            <button
+              type="button"
+              onClick={openTransferModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              Transfer Funds
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('settings')}
@@ -205,6 +285,163 @@ export function BankingView({ ledgers, settings, onNavigate }: BankingViewProps)
           })}
         </div>
       </section>
+
+      {/* Inter-Account Fund Transfer Modal */}
+      {transferOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bank-transfer-title"
+          className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[1px] flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden shadow-xl">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 id="bank-transfer-title" className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ArrowLeftRight className="w-4 h-4 text-emerald-600" />
+                <span>Inter-Account Fund Transfer</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTransferOpen(false)}
+                aria-label="Close transfer modal"
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleTransferSubmit} className="p-5 space-y-4 text-xs">
+              {transferError && (
+                <div role="alert" className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 font-medium">
+                  {transferError}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="xferDate" className="block font-semibold text-slate-700 mb-1">
+                    Transfer Date
+                  </label>
+                  <input
+                    id="xferDate"
+                    type="date"
+                    required
+                    value={transferDate}
+                    onChange={(e) => setTransferDate(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="xferBrand" className="block font-semibold text-slate-700 mb-1">
+                    Division / Brand
+                  </label>
+                  <select
+                    id="xferBrand"
+                    value={transferBrand}
+                    onChange={(e) => setTransferBrand(e.target.value as BrandName)}
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-900 bg-white"
+                  >
+                    <option value="All Brands">All Brands</option>
+                    {allowedBrands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="xferFrom" className="block font-semibold text-slate-700 mb-1">
+                  Transfer From (Credit / Source Account)
+                </label>
+                <select
+                  id="xferFrom"
+                  value={fromAccount}
+                  onChange={(e) => setFromAccount(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-900 bg-white"
+                >
+                  {(cashBankAccounts.length > 0 ? cashBankAccounts : allAssets).map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} — {a.name} ({formatLKR(a.balance)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="xferTo" className="block font-semibold text-slate-700 mb-1">
+                  Transfer To (Debit / Destination Account)
+                </label>
+                <select
+                  id="xferTo"
+                  value={toAccount}
+                  onChange={(e) => setToAccount(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-900 bg-white"
+                >
+                  {(cashBankAccounts.length > 0 ? cashBankAccounts : allAssets).map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} — {a.name} ({formatLKR(a.balance)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="xferAmount" className="block font-semibold text-slate-700 mb-1">
+                  Amount (LKR)
+                </label>
+                <input
+                  id="xferAmount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(e.target.value)}
+                  placeholder="e.g. 50000"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="xferMemo" className="block font-semibold text-slate-700 mb-1">
+                  Reference / Narration (Optional)
+                </label>
+                <input
+                  id="xferMemo"
+                  type="text"
+                  value={transferMemo}
+                  onChange={(e) => setTransferMemo(e.target.value)}
+                  placeholder="e.g. Petty cash replenishment / Bank sweep"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600">
+                Posting: <strong className="text-emerald-700">DR {toAccount}</strong> /{' '}
+                <strong className="text-slate-800">CR {fromAccount}</strong>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setTransferOpen(false)}
+                  className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingTransfer}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold cursor-pointer"
+                >
+                  {submittingTransfer ? 'Posting...' : 'Post Balanced Transfer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

@@ -25,7 +25,7 @@ import type { Language, ModuleId, UserProfile } from '../types/erp';
 import { MODULE_META } from '../types/erp';
 import { hasModulePermission } from '../utils/accounting';
 
-const SYSTEM_WORDMARK_LOGO = '/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png';
+const SYSTEM_WORDMARK_LOGO = '/assets/360-logo-horizontal.png';
 
 interface SidebarProps {
   activeTab: ModuleId;
@@ -107,11 +107,11 @@ export function Sidebar({
             }}
             className="flex items-center justify-between gap-1.5 min-w-0 flex-1"
           >
-            <div className="h-11 flex-1 min-w-0 overflow-hidden flex items-center justify-center">
+            <div className="h-10 flex-1 min-w-0 flex items-center justify-start">
               <img
                 src={SYSTEM_WORDMARK_LOGO}
                 alt="360 MANAGEMENT"
-                className="w-full h-auto scale-[1.28] object-contain"
+                className="h-8 sm:h-9 w-auto max-w-[186px] object-contain"
               />
             </div>
           </a>

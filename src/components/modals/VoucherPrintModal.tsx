@@ -8,7 +8,7 @@ import {
 import { downloadVoucherDocument } from '../../utils/documentDownload';
 import { downloadVoucherPDF } from '../../utils/reportExport';
 
-const SYSTEM_WORDMARK_LOGO = '/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png';
+const SYSTEM_WORDMARK_LOGO = '/assets/360-logo-horizontal.png';
 
 export type VoucherTarget =
   | { type: 'sale'; record: SaleRecord }
@@ -66,7 +66,7 @@ export function VoucherPrintModal({ voucher, ledgers, settings, onClose }: Vouch
             </button>
             <button
               type="button"
-              onClick={() => downloadVoucherDocument(voucher, ledgers, settings)}
+              onClick={() => void downloadVoucherDocument(voucher, ledgers, settings)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 text-brand-700 border border-brand-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
@@ -94,11 +94,11 @@ export function VoucherPrintModal({ voucher, ledgers, settings, onClose }: Vouch
         <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 bg-white text-slate-900">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between border-b-2 border-brand-600 pb-5 gap-3 sm:gap-4">
             <div>
-              <div className="w-48 sm:w-56 h-12 sm:h-14 overflow-hidden flex items-center justify-start mb-1">
+              <div className="mb-2 flex items-center justify-start">
                 <img
                   src={SYSTEM_WORDMARK_LOGO}
                   alt="360 MANAGEMENT"
-                  className="w-full h-auto scale-[1.36] object-contain mix-blend-multiply"
+                  className="h-9 sm:h-11 w-auto max-w-[230px] object-contain"
                 />
               </div>
               <div className="text-xs text-slate-500">

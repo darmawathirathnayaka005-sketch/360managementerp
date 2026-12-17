@@ -33,18 +33,42 @@ function triggerHtmlDownload(html: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-function getAbsoluteWordmarkLogoUrl(): string {
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png`;
+const HORIZONTAL_LOGO_PATH = '/assets/360-logo-horizontal.png';
+let cachedInlineLogo: string | null = null;
+
+async function getInlineWordmarkLogoSrc(): Promise<string> {
+  if (cachedInlineLogo) return cachedInlineLogo;
+  const fallback =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${HORIZONTAL_LOGO_PATH}`
+      : HORIZONTAL_LOGO_PATH;
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return fallback;
+  try {
+    const res = await fetch(HORIZONTAL_LOGO_PATH);
+    if (!res.ok) return fallback;
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(new Error('Logo read failed'));
+      reader.readAsDataURL(blob);
+    });
+    if (dataUrl) {
+      cachedInlineLogo = dataUrl;
+      return dataUrl;
+    }
+  } catch {
+    // Fallback to absolute URL
   }
-  return '/assets/aistudio/360_Logo_-_Black_Text__PNG__a57518a5_a57518a5.png';
+  return fallback;
 }
 
-export function downloadVoucherDocument(
+export async function downloadVoucherDocument(
   voucher: { type: 'sale'; record: SaleRecord } | { type: 'expense'; record: ExpenseRecord },
   ledgers: ComputedLedger[],
   settings?: ErpSettings
-): void {
+): Promise<void> {
+  const logoSrc = await getInlineWordmarkLogoSrc();
   const isSale = voucher.type === 'sale';
   const r = voucher.record;
   const company = settings?.companyName || '360management (PVT) Ltd';
@@ -89,8 +113,8 @@ export function downloadVoucherDocument(
   body { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 32px 16px; }
   .sheet { max-width: 780px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 36px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #ed1c24; padding-bottom: 18px; margin-bottom: 24px; gap: 16px; }
-  .logo-crop { width: 220px; height: 54px; overflow: hidden; display: flex; align-items: center; justify-content: flex-start; margin-bottom: 6px; }
-  .logo-crop img { width: 220px; height: auto; transform: scale(1.42); transform-origin: left center; }
+  .logo-crop { display: flex; align-items: center; justify-content: flex-start; margin-bottom: 8px; }
+  .logo-crop img { height: 42px; width: auto; max-width: 240px; object-fit: contain; display: block; }
   .muted { color: #64748b; font-size: 12px; }
   .title { font-size: 18px; font-weight: 800; color: #0f172a; text-align: right; }
   .meta { font-family: ui-monospace, monospace; font-size: 12px; color: #475569; text-align: right; margin-top: 4px; }
@@ -116,7 +140,7 @@ export function downloadVoucherDocument(
     <div class="header">
       <div>
         <div class="logo-crop">
-          <img src="${escapeHtml(getAbsoluteWordmarkLogoUrl())}" alt="360 MANAGEMENT" />
+          <img src="${escapeHtml(logoSrc)}" alt="360 MANAGEMENT" />
         </div>
         <div class="muted">${escapeHtml(company)} · ${escapeHtml(address)}</div>
         <div style="font-size:12px;font-weight:700;margin-top:4px;">Division: ${escapeHtml(r.brand)}</div>
@@ -182,11 +206,12 @@ export function downloadVoucherDocument(
   triggerHtmlDownload(html, `360management_${isSale ? 'Invoice' : 'Voucher'}_${slug}`);
 }
 
-export function downloadPayslipDocument(
+export async function downloadPayslipDocument(
   run: PayrollRun,
   line: PayrollSlipLine,
   settings?: ErpSettings
-): void {
+): Promise<void> {
+  const logoSrc = await getInlineWordmarkLogoSrc();
   const company = settings?.companyName || '360management (PVT) Ltd';
   const html = `<!doctype html>
 <html lang="en">
@@ -198,8 +223,8 @@ export function downloadPayslipDocument(
   body { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 32px 16px; }
   .sheet { max-width: 760px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 36px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #ed1c24; padding-bottom: 18px; margin-bottom: 22px; }
-  .logo-crop { width: 220px; height: 54px; overflow: hidden; display: flex; align-items: center; justify-content: flex-start; margin-bottom: 6px; }
-  .logo-crop img { width: 220px; height: auto; transform: scale(1.42); transform-origin: left center; }
+  .logo-crop { display: flex; align-items: center; justify-content: flex-start; margin-bottom: 8px; }
+  .logo-crop img { height: 42px; width: auto; max-width: 240px; object-fit: contain; display: block; }
   .muted { color: #64748b; font-size: 12px; }
   .meta { font-family: ui-monospace, monospace; font-size: 12px; color: #475569; text-align: right; margin-top: 4px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin-bottom: 22px; font-size: 13px; }
@@ -218,7 +243,7 @@ export function downloadPayslipDocument(
     <div class="header">
       <div>
         <div class="logo-crop">
-          <img src="${escapeHtml(getAbsoluteWordmarkLogoUrl())}" alt="360 MANAGEMENT" />
+          <img src="${escapeHtml(logoSrc)}" alt="360 MANAGEMENT" />
         </div>
         <div class="muted">${escapeHtml(company)} · ${escapeHtml(run.brand)}</div>
       </div>

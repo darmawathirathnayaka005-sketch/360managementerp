@@ -31,13 +31,19 @@ import {
   hashPassword,
   isCsrfSafe,
   sanitizeUser,
+  signScopedToken,
   verifyLegacyPlaintext,
   verifyPasswordHash,
+  verifyScopedToken,
 } from './auth';
 import {
+  createPresignedR2Url,
   deleteObjectFromR2,
-  getObjectFromR2,
+  getR2Config,
   isR2Configured,
+  isRealR2Configured,
+  isSafeInlinePreview,
+  openLocalVaultWebStream,
   uploadObjectToR2,
   validateUploadMeta,
 } from './r2';
@@ -555,9 +561,13 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       if (!input?.client || !input?.brand || amt <= 0) {
         return jsonResponse({ error: 'Client, brand, and positive amount required.' }, 400);
       }
+      if (!isBrandAllowed(auth.user, input.brand)) {
+        return jsonResponse({ error: `Access denied for brand ${input.brand}.` }, 403);
+      }
       const prefix =
         input.entryType === 'client_advance' ? 'ADV' : input.entryType === 'payment' ? 'PAY' : 'INV';
       const id = cleanId(input.id, prefix);
+      const splitLines = Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined;
       const record: SaleRecord = {
         id,
         ownerId: input.ownerId || auth.user.uid,
@@ -575,8 +585,18 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         dueDate: input.dueDate || '',
         reconciled: input.reconciled === 1 ? 1 : input.reconciled === 2 ? 2 : 0,
         creatorName: input.creatorName || auth.user.name,
-        splitLines: Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined,
+        splitLines,
       };
+      if (!splitLines && record.account === record.ledgerCode) {
+        return jsonResponse({ error: 'Debit and Credit accounts cannot be identical.' }, 400);
+      }
+      if (splitLines) {
+        const drSum = splitLines.filter((l) => l.side === 'DR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        const crSum = splitLines.filter((l) => l.side === 'CR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        if (Math.abs(drSum - crSum) > 0.01) {
+          return jsonResponse({ error: 'Split journal lines must balance (Total Debits must equal Total Credits).' }, 400);
+        }
+      }
       await tursoExecute(
         `INSERT OR REPLACE INTO sales (id, brand, client, amount, account, taskId, ledgerCode, date, reconciled, creatorName, method, payloadJson)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -618,6 +638,9 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       if (!input?.title || !input?.brand || amt <= 0) {
         return jsonResponse({ error: 'Expense title, brand, and positive amount required.' }, 400);
       }
+      if (!isBrandAllowed(auth.user, input.brand)) {
+        return jsonResponse({ error: `Access denied for brand ${input.brand}.` }, 403);
+      }
       const prefix =
         input.entryType === 'bill'
           ? 'BILL'
@@ -627,6 +650,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
           ? 'SADV'
           : 'EXP';
       const id = cleanId(input.id, prefix);
+      const splitLines = Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined;
       const record: ExpenseRecord = {
         id,
         ownerId: input.ownerId || auth.user.uid,
@@ -644,8 +668,18 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         dueDate: input.dueDate || '',
         reconciled: input.reconciled === 1 ? 1 : input.reconciled === 2 ? 2 : 0,
         creatorName: input.creatorName || auth.user.name,
-        splitLines: Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined,
+        splitLines,
       };
+      if (!splitLines && record.account === record.ledgerCode) {
+        return jsonResponse({ error: 'Debit and Credit accounts cannot be identical.' }, 400);
+      }
+      if (splitLines) {
+        const drSum = splitLines.filter((l) => l.side === 'DR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        const crSum = splitLines.filter((l) => l.side === 'CR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        if (Math.abs(drSum - crSum) > 0.01) {
+          return jsonResponse({ error: 'Split journal lines must balance (Total Debits must equal Total Credits).' }, 400);
+        }
+      }
       await tursoExecute(
         `INSERT OR REPLACE INTO expenses (id, title, brand, category, amount, account, ledgerCode, date, reconciled, creatorName, method, payloadJson)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -732,7 +766,11 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       if (!input?.description || !input?.brand || amt <= 0) {
         return jsonResponse({ error: 'Journal narration, brand, and positive amount required.' }, 400);
       }
+      if (input.brand !== 'All Brands' && input.brand !== 'General' && !isBrandAllowed(auth.user, input.brand)) {
+        return jsonResponse({ error: `Access denied for brand ${input.brand}.` }, 403);
+      }
       const id = cleanId(input.id, 'JRN');
+      const splitLines = Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined;
       const record: JournalEntry = {
         id,
         ownerId: input.ownerId || auth.user.uid,
@@ -743,8 +781,18 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         crLedger: input.crLedger || '3000',
         amount: amt,
         creatorName: input.creatorName || auth.user.name,
-        splitLines: Array.isArray(input.splitLines) && input.splitLines.length > 0 ? input.splitLines : undefined,
+        splitLines,
       };
+      if (!splitLines && record.drLedger === record.crLedger) {
+        return jsonResponse({ error: 'Debit and Credit accounts cannot be identical.' }, 400);
+      }
+      if (splitLines) {
+        const drSum = splitLines.filter((l) => l.side === 'DR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        const crSum = splitLines.filter((l) => l.side === 'CR').reduce((s, l) => s + (Number(l.amount) || 0), 0);
+        if (Math.abs(drSum - crSum) > 0.01) {
+          return jsonResponse({ error: 'Split journal lines must balance (Total Debits must equal Total Credits).' }, 400);
+        }
+      }
       await tursoExecute(
         `INSERT OR REPLACE INTO journal_entries (id, date, brand, description, drLedger, crLedger, amount, creatorName, payloadJson)
          VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -1316,6 +1364,202 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       return jsonResponse({ ok: true, record });
     }
 
+    if (pathname === '/api/documents/presign' && method === 'POST') {
+      const auth = await requireTursoSession(req, 'documents');
+      if (auth instanceof Response) return auth;
+
+      if (!isR2Configured()) {
+        return jsonResponse(
+          {
+            error: 'Document storage service is not configured yet. Please contact your administrator.',
+          },
+          503
+        );
+      }
+
+      const body = await readJsonBody<{
+        title?: string;
+        groupName?: string;
+        brand?: string;
+        category?: DocumentCategory;
+        fileName?: string;
+        mimeType?: string;
+        sizeBytes?: number;
+        linkedEntityType?: DocumentRecord['linkedEntityType'];
+        linkedEntityId?: string;
+        notes?: string;
+      }>(req);
+
+      const sizeBytes = Number(body?.sizeBytes);
+      if (!body?.fileName || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+        return jsonResponse({ error: 'Valid file name and file size are required.' }, 400);
+      }
+
+      const check = validateUploadMeta(body.fileName, body.mimeType, sizeBytes);
+      if (!check.ok) {
+        return jsonResponse({ error: check.error }, 400);
+      }
+
+      const brand = (body.brand || 'All Brands').trim().slice(0, 80);
+      if (brand !== 'All Brands' && !isBrandAllowed(auth.user, brand)) {
+        return jsonResponse({ error: `You are not authorized to upload files for ${brand}.` }, 403);
+      }
+
+      const id = cleanId(undefined, 'DOC');
+      const brandSlug =
+        brand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
+      const now = new Date();
+      const yyyyMm = now.toISOString().slice(0, 7);
+      const r2Key = `360erp/${brandSlug}/${yyyyMm}/${id}-${check.safeName}`;
+      const groupName =
+        (body.groupName || body.category || 'General Archive').trim().slice(0, 120) ||
+        'General Archive';
+
+      const pendingRecord = {
+        id,
+        ownerId: auth.user.uid,
+        brand,
+        title: (body.title || check.safeName).trim().slice(0, 180),
+        groupName,
+        fileName: check.safeName,
+        mimeType: check.mimeType,
+        sizeBytes: Math.round(sizeBytes),
+        r2Key,
+        category: body.category || 'General Document',
+        linkedEntityType: body.linkedEntityType || 'general',
+        linkedEntityId: (body.linkedEntityId || '').trim().slice(0, 80),
+        notes: (body.notes || '').trim().slice(0, 400),
+        uploadedBy: auth.user.name,
+      };
+
+      const uploadToken = signScopedToken(pendingRecord, 'doc-upload', 60 * 60 * 1000);
+
+      if (isRealR2Configured()) {
+        const uploadUrl = createPresignedR2Url({
+          method: 'PUT',
+          config: getR2Config(),
+          key: r2Key,
+          expiresSeconds: 3600,
+        });
+        return jsonResponse({
+          ok: true,
+          strategy: 'r2_presigned',
+          uploadUrl,
+          uploadToken,
+          contentType: check.mimeType,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        strategy: 'local_stream',
+        uploadUrl: `/api/documents/upload-binary?token=${encodeURIComponent(uploadToken)}`,
+        uploadToken,
+        contentType: check.mimeType,
+      });
+    }
+
+    if (pathname === '/api/documents/complete' && method === 'POST') {
+      const auth = await requireTursoSession(req, 'documents');
+      if (auth instanceof Response) return auth;
+
+      const body = await readJsonBody<{ uploadToken?: string; actualSizeBytes?: number }>(req);
+      if (!body?.uploadToken) {
+        return jsonResponse({ error: 'Upload token is required.' }, 400);
+      }
+
+      const pending = verifyScopedToken<{
+        id: string;
+        ownerId: string;
+        brand: string;
+        title: string;
+        groupName: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        r2Key: string;
+        category: DocumentCategory;
+        linkedEntityType: DocumentRecord['linkedEntityType'];
+        linkedEntityId: string;
+        notes: string;
+        uploadedBy: string;
+      }>(body.uploadToken, 'doc-upload');
+
+      if (!pending || pending.ownerId !== auth.user.uid) {
+        return jsonResponse({ error: 'Upload session expired or invalid. Please retry upload.' }, 403);
+      }
+
+      if (pending.brand !== 'All Brands' && !isBrandAllowed(auth.user, pending.brand)) {
+        return jsonResponse({ error: 'Access denied for this brand.' }, 403);
+      }
+
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const uploadedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
+        now.getHours()
+      )}:${pad(now.getMinutes())}`;
+
+      const finalSize =
+        typeof body.actualSizeBytes === 'number' &&
+        Number.isFinite(body.actualSizeBytes) &&
+        body.actualSizeBytes > 0
+          ? Math.round(body.actualSizeBytes)
+          : pending.sizeBytes;
+
+      const record: DocumentRecord = {
+        id: pending.id,
+        ownerId: pending.ownerId,
+        brand: pending.brand,
+        title: pending.title,
+        groupName: pending.groupName,
+        fileName: pending.fileName,
+        mimeType: pending.mimeType,
+        sizeBytes: finalSize,
+        r2Key: pending.r2Key,
+        category: pending.category,
+        linkedEntityType: pending.linkedEntityType || 'general',
+        linkedEntityId: pending.linkedEntityId || '',
+        notes: pending.notes || '',
+        uploadedBy: pending.uploadedBy || auth.user.name,
+        uploadedAt,
+      };
+
+      await tursoExecute(
+        `INSERT OR REPLACE INTO documents (id, ownerId, brand, title, groupName, fileName, mimeType, sizeBytes, r2Key, category, linkedEntityType, linkedEntityId, uploadedBy, uploadedAt, payloadJson)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          record.id,
+          record.ownerId,
+          record.brand,
+          record.title,
+          record.groupName,
+          record.fileName,
+          record.mimeType,
+          record.sizeBytes,
+          record.r2Key,
+          record.category,
+          record.linkedEntityType || 'general',
+          record.linkedEntityId || '',
+          record.uploadedBy,
+          record.uploadedAt,
+          JSON.stringify(record),
+        ]
+      );
+
+      await insertAudit(
+        'Upload Document',
+        record.brand,
+        `${record.title} [${record.groupName}] (${record.fileName}, ${
+          record.sizeBytes >= 1024 * 1024
+            ? `${(record.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+            : `${Math.max(1, Math.round(record.sizeBytes / 1024))} KB`
+        })`,
+        auth.user.name
+      );
+
+      return jsonResponse({ ok: true, record });
+    }
+
     if (pathname === '/api/documents/update' && method === 'POST') {
       const auth = await requireTursoSession(req, 'documents');
       if (auth instanceof Response) return auth;
@@ -1409,22 +1653,47 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       const fileName = String(row.fileName || 'document');
       const mimeType = String(row.mimeType || 'application/octet-stream');
       if (!r2Key) {
-        return jsonResponse({ error: 'R2 storage object key missing.' }, 404);
+        return jsonResponse({ error: 'Storage object key missing.' }, 404);
       }
 
-      const obj = await getObjectFromR2(r2Key);
-      const inline = url.searchParams.get('inline') === '1';
+      const wantsInline = url.searchParams.get('inline') === '1';
+      const allowInline = wantsInline && isSafeInlinePreview(fileName, mimeType);
       const safeHeaderFileName = fileName.replace(/["\r\n]/g, '_');
+      const disposition = `${allowInline ? 'inline' : 'attachment'}; filename="${safeHeaderFileName}"`;
 
-      return new Response(obj.body, {
-        status: 200,
-        headers: {
-          'Content-Type': mimeType || obj.contentType || 'application/octet-stream',
-          'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeHeaderFileName}"`,
-          'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'private, no-store',
-        },
-      });
+      if (isRealR2Configured()) {
+        const signedGetUrl = createPresignedR2Url({
+          method: 'GET',
+          config: getR2Config(),
+          key: r2Key,
+          expiresSeconds: 180,
+          responseContentDisposition: disposition,
+          responseContentType: mimeType,
+        });
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: signedGetUrl,
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+
+      try {
+        const { stream, size } = openLocalVaultWebStream(r2Key);
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': mimeType || 'application/octet-stream',
+            'Content-Length': String(size),
+            'Content-Disposition': disposition,
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      } catch {
+        return jsonResponse({ error: 'Stored file payload was not found.' }, 404);
+      }
     }
 
     if (pathname === '/api/documents/delete' && method === 'POST') {

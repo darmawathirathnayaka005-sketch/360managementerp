@@ -675,8 +675,10 @@ function ErpShell() {
             {activeTab === 'banking' && (
               <BankingView
                 ledgers={store.computedLedgers}
+                allowedBrands={allowedBrands}
                 settings={store.data.settings}
                 onNavigate={handleSelectTab}
+                onSaveJournal={store.saveJournal}
               />
             )}
 
